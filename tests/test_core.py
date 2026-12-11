@@ -118,6 +118,30 @@ class TestCorePipeline(unittest.TestCase):
                     f"Forbidden X11-only pattern {pattern!r} found in {filename}",
                 )
 
+    def test_ui_modules_pin_gdk_and_gtk_versions_before_import(self) -> None:
+        """Prevent PyGI Gdk 4.0/3.0 mismatch when both GTK3 and GTK4 exist on host."""
+        expectations = (
+            ("ui_gtk3.py", ('gi.require_version("Gdk", "3.0")', 'gi.require_version("Gtk", "3.0")')),
+            (
+                "ui_gtk4.py",
+                (
+                    'gi.require_version("Adw", "1")',
+                    'gi.require_version("Gdk", "4.0")',
+                    'gi.require_version("Gtk", "4.0")',
+                ),
+            ),
+        )
+        for filename, required_pins in expectations:
+            source = (REPO_ROOT / "mintocr_workbench" / filename).read_text(encoding="utf-8")
+            import_index = source.index("from gi.repository import")
+            for pin in required_pins:
+                self.assertIn(pin, source, f"Missing {pin} in {filename}")
+                self.assertLess(
+                    source.index(pin),
+                    import_index,
+                    f"{pin} must appear before `from gi.repository import` in {filename}",
+                )
+
 
 if __name__ == "__main__":
     unittest.main()
