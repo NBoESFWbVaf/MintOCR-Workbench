@@ -383,17 +383,17 @@ export default function App() {
           content: file.content,
           executable: file.executable,
         })),
-        'mintocr-workbench-0.5.0',
+        'mintocr-workbench-0.5.1',
       );
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = 'mintocr-workbench-0.5.0.tar.gz';
+      link.download = 'mintocr-workbench-0.5.1.tar.gz';
       document.body.appendChild(link);
       link.click();
       link.remove();
       URL.revokeObjectURL(url);
-      showToast('Exported mintocr-workbench-0.5.0.tar.gz (ready for Linux Mint / Debian).');
+      showToast('Exported mintocr-workbench-0.5.1.tar.gz (ready for Linux Mint / Debian).');
     } finally {
       setExportingArchive(false);
     }
@@ -432,7 +432,7 @@ export default function App() {
             </span>
           </div>
           <p className="mt-1.5 text-xs text-[var(--ink-muted)] font-mono tabular-nums">
-            v0.5.0 · GTK3-first · Wayland/X11
+            v0.5.1 · GTK3-first · Wayland/X11
           </p>
         </div>
 

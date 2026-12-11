@@ -306,23 +306,21 @@ DEFAULT_USER_WORDS_ENG: tuple[str, ...] = (
 )
 
 DEFAULT_OCR_PATTERNS: tuple[str, ...] = (
-    # German and ISO date patterns (including short booking dates DD.MM.)
+    # Valid Tesseract user_patterns_file syntax (no regex `+`; fixed digits or `\*`)
     r"\d\d.\d\d.\d\d\d\d",
     r"\d\d.\d\d.\d\d",
     r"\d\d\d\d-\d\d-\d\d",
     r"\d\d/\d\d/\d\d\d\d",
-    # Postal codes and German/EU formatted monetary amounts (including trailing sign)
+    # Postal codes and German/EU formatted monetary amounts
     r"\d\d\d\d\d",
-    r"\d+,\d\d",
-    r"\d+,\d\d-",
+    r"\d,\d\d",
+    r"\d\d,\d\d",
+    r"\d\d\d,\d\d",
     r"\d.\d\d\d,\d\d",
-    r"\d.\d\d\d,\d\d-",
     r"\d\d.\d\d\d,\d\d",
-    r"\d+.\d\d",
-    # European IBAN / reference prefixes and 4-digit IBAN groups
+    # European IBAN / reference prefixes
     r"DE\d\d",
     r"\A\A\d\d",
-    r"\d\d\d\d",
 )
 
 BASE_TESSERACT_CONFIG_PAIRS: tuple[tuple[str, str], ...] = (
@@ -335,12 +333,8 @@ PROFILE_TESSERACT_OVERRIDES: dict[str, tuple[tuple[str, str], ...]] = {
     "auto-smart": (),
     "universal": (),
     "bank-monospace": (
-        # Preserve tabular spacing and disable DAWG over-correction so IBANs,
-        # currency amounts, dates, and uppercase bank abbreviations stay literal.
-        ("preserve_interword_spaces", "1"),
-        ("load_system_dawg", "0"),
-        ("load_freq_dawg", "0"),
-        ("tessedit_enable_dict_correction", "0"),
+        # Keep German/English DAWG active for text descriptions while lowering
+        # non-dictionary penalties so IBANs, dates, amounts, and bank codes stay literal.
         ("language_model_penalty_non_dict_word", "0.05"),
         ("language_model_penalty_non_freq_dict_word", "0.05"),
     ),
@@ -393,7 +387,7 @@ class FinancialQualityReport:
 
 @dataclass(frozen=True)
 class DictionaryReport:
-    """Post-OCR dictionary and financial verification metrics."""
+    """Post-OCR dictionary, layout fragmentation, and financial verification metrics."""
 
     total_words: int
     matched_words: int
@@ -401,6 +395,8 @@ class DictionaryReport:
     dictionaries_used: tuple[str, ...]
     unknown_sample: tuple[str, ...]
     financial: Optional[FinancialQualityReport] = None
+    non_empty_lines: int = 0
+    fragmented_line_ratio: float = 0.0
 
 
 def is_valid_iban(iban_candidate: str) -> bool:
@@ -560,6 +556,13 @@ def ensure_user_dictionaries(
             + "\n"
         )
         patterns_path.write_text(patterns_content, encoding="utf-8")
+    else:
+        existing_patterns = patterns_path.read_text(encoding="utf-8", errors="ignore")
+        if r"\d+" in existing_patterns:
+            cleaned_lines = [
+                line for line in existing_patterns.splitlines() if r"\d+" not in line
+            ]
+            patterns_path.write_text("\n".join(cleaned_lines) + "\n", encoding="utf-8")
 
     return {"deu": deu_path, "eng": eng_path, "patterns": patterns_path}
 
@@ -704,17 +707,14 @@ def write_tesseract_config_file(
 
     if use_dictionaries:
         dict_files = ensure_user_dictionaries(dictionaries_dir)
-        # For bank-monospace, keep user_patterns_file (dates/amounts/IBAN shapes) active
-        # while avoiding large dictionary forcing that can distort codes/abbreviations.
-        if preset_id != "bank-monospace":
-            active_words_path, _word_count = build_active_user_words_file(
-                languages,
-                use_system_dictionaries=use_system_dictionaries,
-                dictionaries_dir=dictionaries_dir,
-                system_dictionaries=system_dictionaries,
-            )
-            if " " not in str(active_words_path):
-                merged_pairs["user_words_file"] = str(active_words_path)
+        active_words_path, _word_count = build_active_user_words_file(
+            languages,
+            use_system_dictionaries=use_system_dictionaries,
+            dictionaries_dir=dictionaries_dir,
+            system_dictionaries=system_dictionaries,
+        )
+        if " " not in str(active_words_path):
+            merged_pairs["user_words_file"] = str(active_words_path)
         patterns_path = dict_files["patterns"]
         if " " not in str(patterns_path):
             merged_pairs["user_patterns_file"] = str(patterns_path)
@@ -767,6 +767,11 @@ def evaluate_text_dictionary_coverage(
                 known_words.add(word.lower())
 
     financial_report = evaluate_financial_ocr_quality(text)
+    non_empty_lines_list = [line.strip() for line in text.splitlines() if line.strip()]
+    non_empty_count = len(non_empty_lines_list)
+    short_lines = sum(1 for line in non_empty_lines_list if len(line) <= 2)
+    fragmented_ratio = round(short_lines / non_empty_count, 3) if non_empty_count > 0 else 0.0
+
     tokens = WORD_TOKEN_PATTERN.findall(text)
     if not tokens:
         return DictionaryReport(
@@ -776,6 +781,8 @@ def evaluate_text_dictionary_coverage(
             dictionaries_used=tuple(dictionaries_used),
             unknown_sample=(),
             financial=financial_report,
+            non_empty_lines=non_empty_count,
+            fragmented_line_ratio=fragmented_ratio,
         )
 
     matched = 0
@@ -795,4 +802,6 @@ def evaluate_text_dictionary_coverage(
         dictionaries_used=tuple(dictionaries_used),
         unknown_sample=top_unknown,
         financial=financial_report,
+        non_empty_lines=non_empty_count,
+        fragmented_line_ratio=fragmented_ratio,
     )

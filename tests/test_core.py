@@ -367,15 +367,17 @@ class TestCorePipeline(unittest.TestCase):
         self.assertIn("bank-monospace", presets)
 
         bank_cfg = presets["bank-monospace"].config
-        self.assertEqual(bank_cfg.oversample_dpi, 450)
-        self.assertEqual(bank_cfg.tesseract_psm, 6)
+        self.assertEqual(bank_cfg.oversample_dpi, 350)
+        self.assertEqual(bank_cfg.tesseract_psm, 3)
         self.assertFalse(bank_cfg.clean)
         self.assertTrue(bank_cfg.plugin_flatten_background)
-        self.assertTrue(bank_cfg.plugin_thicken_strokes)
+        self.assertFalse(bank_cfg.plugin_thicken_strokes)
+        self.assertFalse(bank_cfg.plugin_enhance_contrast)
+        self.assertEqual(presets["photo-capture"].config.tesseract_psm, 3)
 
         cmd = build_ocrmypdf_command(Path("auszug.pdf"), Path("auszug_ocr.pdf"), bank_cfg)
         self.assertIn("--mintocr-flatten-background", cmd)
-        self.assertIn("--mintocr-thicken-strokes", cmd)
+        self.assertNotIn("--mintocr-thicken-strokes", cmd)
         self.assertNotIn("--clean", cmd)
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -388,11 +390,14 @@ class TestCorePipeline(unittest.TestCase):
                 system_dictionaries={},
             )
             cfg_text = cfg_path.read_text(encoding="utf-8")
-            self.assertIn("preserve_interword_spaces 1", cfg_text)
-            self.assertIn("load_system_dawg 0", cfg_text)
-            self.assertIn("load_freq_dawg 0", cfg_text)
-            self.assertNotIn("load_system_dawg 1", cfg_text)
+            self.assertIn("load_system_dawg 1", cfg_text)
+            self.assertIn("load_freq_dawg 1", cfg_text)
+            self.assertIn("language_model_penalty_non_dict_word 0.05", cfg_text)
+            self.assertNotIn("preserve_interword_spaces 1", cfg_text)
+            self.assertIn("user_words_file", cfg_text)
             self.assertIn("user_patterns_file", cfg_text)
+            patterns_text = (root / "dicts" / "patterns.txt").read_text(encoding="utf-8")
+            self.assertNotIn(r"\d+", patterns_text)
 
         # ISO 13616 Mod-97 IBAN validation
         self.assertTrue(is_valid_iban("DE89 3704 0044 0532 0130 00"))
@@ -438,9 +443,50 @@ class TestCorePipeline(unittest.TestCase):
 
         bank_pass2 = build_quality_fallback_config(bank_cfg)
         self.assertEqual(bank_pass2.preset_id, "bank-monospace")
-        self.assertEqual(bank_pass2.oversample_dpi, 500)
+        self.assertEqual(bank_pass2.oversample_dpi, 400)
+        self.assertEqual(bank_pass2.tesseract_psm, 3)
         self.assertFalse(bank_pass2.clean)
         self.assertEqual(bank_pass2.tesseract_thresholding, "sauvola")
+        self.assertFalse(bank_pass2.plugin_flatten_background)
+        self.assertFalse(bank_pass2.plugin_thicken_strokes)
+        self.assertFalse(bank_pass2.plugin_enhance_contrast)
+        self.assertFalse(bank_pass2.plugin_suppress_highlighter)
+
+    def test_fragmented_single_char_lines_trigger_clean_fallback(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            dict_dir = Path(tmp) / "dicts"
+            fragmented_text = "\n".join(list("Kontoauszug")) + "\n"
+            clean_text = (
+                "Kontoauszug Sparkasse 01.04.2026\n"
+                "IBAN DE89 3704 0044 0532 0130 00\n"
+                "Lastschrift Rechnung 45,80 EUR\n"
+            )
+            frag_report = evaluate_text_dictionary_coverage(
+                fragmented_text,
+                ["deu", "eng"],
+                dictionaries_dir=dict_dir,
+                system_dictionaries={},
+            )
+            clean_report = evaluate_text_dictionary_coverage(
+                clean_text,
+                ["deu", "eng"],
+                dictionaries_dir=dict_dir,
+                system_dictionaries={},
+            )
+            self.assertGreaterEqual(frag_report.non_empty_lines, 10)
+            self.assertGreaterEqual(frag_report.fragmented_line_ratio, 0.9)
+            self.assertTrue(should_trigger_quality_fallback(frag_report, threshold_percent=75.0))
+            self.assertTrue(is_fallback_result_better(frag_report, clean_report))
+            self.assertFalse(is_fallback_result_better(clean_report, frag_report))
+
+    def test_pillow_plugin_never_dithers_1bit_and_preserves_dpi(self) -> None:
+        plugin_source = (REPO_ROOT / "mintocr_workbench" / "ocrmypdf_plugin.py").read_text(
+            encoding="utf-8"
+        )
+        self.assertNotIn('.convert("1")', plugin_source)
+        self.assertNotIn(".convert('1')", plugin_source)
+        self.assertIn("_preserve_metadata", plugin_source)
+        self.assertIn("BACKGROUND_FLOOR_MIN", plugin_source)
 
     def test_per_page_classifier_and_mixed_document_page_runs(self) -> None:
         clean_metrics = PageImageMetrics(
@@ -554,7 +600,8 @@ class TestCorePipeline(unittest.TestCase):
         self.assertEqual(routed.preset_id, "bank-monospace")
         self.assertFalse(routed.auto_detect_per_page)
         self.assertTrue(routed.use_tessdata_best)
-        self.assertEqual(routed.oversample_dpi, 450)
+        self.assertEqual(routed.oversample_dpi, 350)
+        self.assertEqual(routed.tesseract_psm, 3)
 
         if importlib.util.find_spec("PIL") is not None:
             from PIL import Image

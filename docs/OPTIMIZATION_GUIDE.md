@@ -50,13 +50,13 @@ MintOCR Workbench generates a tailored Tesseract configuration file in `~/.confi
 Yellow/green/pink highlighters, pale rubber stamps, grey zebra table rows on bank statements, and thin Monotype/Courier strokes often degrade Tesseract's line segmentation even with adaptive thresholding. MintOCR Workbench bundles a pure-Pillow OCRmyPDF plugin (`mintocr_workbench/ocrmypdf_plugin.py`) running inside `filter_ocr_image` so the visible PDF page remains completely unaltered while Tesseract receives a clean OCR raster:
 
 - **`--mintocr-suppress-highlighter`**: Uses C-level HSV saturation/value band masking to replace bright colored highlighters and pale stamps with pure white while leaving dark ink strokes intact.
-- **`--mintocr-flatten-background`**: Performs C-speed flat-field background normalization to erase alternating grey zebra table stripes, light security watermarks, and uneven shadows without degrading thin dark text.
-- **`--mintocr-thicken-strokes`**: Gently reinforces thin 1–2 px Monotype, Courier, and dot-matrix strokes (`MinFilter(3)` blended at 55%) before binarization without closing tight digit loops (`8`, `6`, `9`).
-- **`--mintocr-enhance-contrast`**: Stretches faded grayscale histograms (`autocontrast`), deepens mid-tone strokes (`gamma = 1.15`), and applies mild `UnsharpMask` sharpening.
+- **`--mintocr-flatten-background`**: Performs C-speed flat-field background normalization (~48 px morphological radius with a `>= 175` brightness floor clamp) to erase alternating grey zebra table stripes, light security watermarks, and uneven shadows without hollowing dark headers or touching 1-bit scans.
+- **`--mintocr-thicken-strokes`**: Opt-in gentle morphological reinforcement (`MinFilter(3)` blended at 35% in 8-bit grayscale—never 1-bit dithered) for faint dot-matrix or ultra-thin monospace strokes.
+- **`--mintocr-enhance-contrast`**: Stretches faded 8-bit grayscale histograms (`autocontrast`), deepens mid-tone strokes (`gamma = 1.15`), and applies mild `UnsharpMask` sharpening (1-bit scans pass through untouched, and `image.info["dpi"]` is preserved across every stage).
 
-### 9. Automatic Two-Pass Quality Fallback (Dictionary + IBAN Mod-97)
+### 9. Automatic Two-Pass Quality Fallback (Dictionary + IBAN Mod-97 + Fragmentation Guard)
 
-When enabled (default), MintOCR Workbench scores Pass 1 output against both the combined DE/EN dictionaries and structured financial integrity rules (ISO 13616 Modulo-97 IBAN checksums, German/ISO dates, currency amounts, and classic monospace digit/letter confusions such as `1.2O4,56` or `DE00...`). If dictionary coverage falls below **75%** (for documents with ≥ 10 recognized words), yields 0 words, or detects corrupted IBANs/numeric amounts, Pass 2 automatically retries with an escalated profile (`500 DPI` + Sauvola + decimal-safe settings for `bank-monospace`, or `400 DPI` + Sauvola + `--force-ocr` + Pillow plugin for general scans). Pass 2 replaces Pass 1 **only** when recognition measurably improves.
+When enabled (default), MintOCR Workbench scores Pass 1 output against combined DE/EN dictionaries, structured financial integrity rules (ISO 13616 Modulo-97 IBAN checksums, German/ISO dates, currency amounts, and monospace digit/letter confusions such as `1.2O4,56` or `DE00...`), and line-fragmentation checks (`fragmented_line_ratio >= 55%` lines with `<= 2` characters). If Pass 1 falls below threshold or collapses into single-character lines, Pass 2 automatically retries—and whenever Pass 1 already used Pillow plugins or `bank-monospace`, Pass 2 deliberately strips all Pillow plugins and recovers via clean native Tesseract 5 (`400 DPI`, `PSM 3`, Sauvola, `--force-ocr`). Pass 2 replaces Pass 1 **only** when recognition measurably improves.
 
 ### 10. Auto-Smart Per-Page Classification for Mixed Multi-Page PDFs
 
@@ -70,7 +70,7 @@ Real-world scanned batches frequently mix cover letters, monospace bank statemen
 | Preset ID | Target Documents | Oversample | Thresholding | Cleaning | Text Strategy |
 | --- | --- | --- | --- | --- | --- |
 | `auto-smart` | Any / mixed multi-page PDFs (default) | Per-page | Per-page | Per-page | `default` |
-| `bank-monospace` | Bank statements, Courier/Monotype/OCR-B | 450 DPI | `adaptive-otsu` | Off (decimal-safe) + Pillow | `default` |
+| `bank-monospace` | Bank statements, Courier/Monotype/OCR-B | 350 DPI | `adaptive-otsu` | Off (decimal-safe) + Zebra Flatten | `default` |
 | `universal` | Mixed office scans | 300 DPI | `adaptive-otsu` | `--clean` | `default` |
 | `poor-scan` | Skewed, faded photocopies | 400 DPI | `sauvola` | `--clean --clean-final` + Pillow | `force-ocr` |
 | `photo-capture` | Smartphone shots & shadows | 350 DPI | `sauvola` | `--clean` + Pillow | `default` |

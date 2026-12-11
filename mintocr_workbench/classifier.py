@@ -183,7 +183,7 @@ def analyze_page_image(image: Any) -> PageImageMetrics:
             x1 = analysis_w if col == 2 else (col + 1) * tile_w
             y1 = analysis_h if row == 2 else (row + 1) * tile_h
             crop = small_gray.crop((x0, y0, x1, y1))
-            tile_papers.append(_histogram_percentile(crop.histogram(), 85.0))
+            tile_papers.append(_histogram_percentile(crop.histogram(), 95.0))
     shadow_gradient = max(tile_papers) - min(tile_papers) if tile_papers else 0.0
 
     # Highlighter / pale stamp ratio in HSV
@@ -484,7 +484,7 @@ def run_fast_tesseract_probe(
         return ""
 
     lang_arg = "+".join(languages) if languages else "deu+eng"
-    command = [binary, str(image_path), "stdout", "-l", lang_arg, "--psm", "6"]
+    command = [binary, str(image_path), "stdout", "-l", lang_arg, "--psm", "3"]
     try:
         completed = subprocess.run(
             command,

@@ -1,3 +1,12 @@
+mintocr-workbench (0.5.1-1) unstable; urgency=high
+
+  * Fix Pillow plugin 1-bit Floyd-Steinberg dithering regression: keep 1-bit scans untouched in background/contrast stages, preserve DPI metadata across all filters, widen zebra background radius with a safe >=175 brightness floor, and keep stroke thickening as 8-bit grayscale.
+  * Fix Bank Statements & Monospace and Smartphone Photos presets to use full-page PSM 3, 350 DPI (LSTM optimal), active DE/EN DAWGs with low non-dictionary penalty (0.05), valid Tesseract user_patterns_file syntax, and opt-in stroke thickening.
+  * Fix per-page classifier tile estimation (95th percentile + PSM 3 probe) to prevent dark bank logos/headers from triggering false photo-capture routing.
+  * Add fragmented single-character-per-line detection to Pass 1 evaluation and make Pass 2 escape to clean plugin-free native Tesseract 5 when Pass 1 used Pillow plugins or bank-monospace.
+
+ -- MintOCR Workbench Maintainers <maintainers@mintocr.invalid>  Fri, 11 Dec 2026 07:30:00 +0000
+
 mintocr-workbench (0.5.0-1) unstable; urgency=medium
 
   * Add Auto-Smart (Per-Page Auto-Detect) default preset inspecting every page of mixed PDFs and routing contiguous page runs to specialized pipelines (splitting/merging via pikepdf or Ghostscript, zero new APT dependencies).

@@ -147,7 +147,7 @@ def download_tessdata_best(
 
         request = urllib.request.Request(
             url,
-            headers={"User-Agent": "MintOCR-Workbench/0.5.0"},
+            headers={"User-Agent": "MintOCR-Workbench/0.5.1"},
         )
         try:
             with urllib.request.urlopen(request, timeout=timeout_seconds) as response:
@@ -336,20 +336,20 @@ def get_builtin_presets() -> dict[str, OptimizationPreset]:
             preset_id="bank-monospace",
             title="Bank Statements & Monospace",
             summary=(
-                "Specialized for Monotype/Courier/dot-matrix bank statements: "
-                "450 DPI, PSM 6, disabled DAWG over-correction, decimal-safe "
-                "(no unpaper noise wipe), zebra-row flattening, subtle stroke "
-                "reinforcement, and IBAN Mod-97 quality verification."
+                "Specialized for Monotype/Courier bank statements: 350 DPI (LSTM optimal), "
+                "full-page PSM 3, active DE/EN DAWGs with low non-dictionary penalty for "
+                "IBANs/amounts, decimal-safe (no unpaper wipe), safe zebra flattening, "
+                "and IBAN Mod-97 quality verification."
             ),
             config=OcrPipelineConfig(
                 preset_id="bank-monospace",
                 languages=["deu", "eng"],
                 plugin_flatten_background=True,
-                plugin_thicken_strokes=True,
-                plugin_enhance_contrast=True,
+                plugin_thicken_strokes=False,
+                plugin_enhance_contrast=False,
                 plugin_suppress_highlighter=False,
                 enable_quality_fallback=True,
-                oversample_dpi=450,
+                oversample_dpi=350,
                 deskew=True,
                 rotate_pages=True,
                 rotate_pages_threshold=10.0,
@@ -358,7 +358,7 @@ def get_builtin_presets() -> dict[str, OptimizationPreset]:
                 remove_background=False,
                 unpaper_args="",
                 tesseract_oem=1,
-                tesseract_psm=6,
+                tesseract_psm=3,
                 tesseract_thresholding="adaptive-otsu",
                 output_type="pdfa-2",
                 optimize_level=1,
@@ -426,14 +426,15 @@ def get_builtin_presets() -> dict[str, OptimizationPreset]:
             preset_id="photo-capture",
             title="Smartphone Photos & Uneven Shadows",
             summary=(
-                "Handles shadow gradients and phone captures with Sauvola "
-                "binarization, 350 DPI upscaling, and large-image downsampling."
+                "Handles shadow gradients and phone captures with illumination "
+                "flattening, Sauvola binarization, 350 DPI scaling, and full-page PSM 3."
             ),
             config=OcrPipelineConfig(
                 preset_id="photo-capture",
                 languages=["deu", "eng"],
-                plugin_enhance_contrast=True,
-                plugin_suppress_highlighter=True,
+                plugin_flatten_background=True,
+                plugin_enhance_contrast=False,
+                plugin_suppress_highlighter=False,
                 oversample_dpi=350,
                 deskew=True,
                 rotate_pages=True,
@@ -443,7 +444,7 @@ def get_builtin_presets() -> dict[str, OptimizationPreset]:
                 remove_background=False,
                 unpaper_args="",
                 tesseract_oem=1,
-                tesseract_psm=6,
+                tesseract_psm=3,
                 tesseract_thresholding="sauvola",
                 downsample_large_images=True,
                 output_type="pdfa-2",
@@ -964,6 +965,16 @@ def format_command_preview(
 
 
 DEFAULT_QUALITY_FALLBACK_MIN_WORDS = 10
+FRAGMENTED_LINE_MIN_LINES = 6
+FRAGMENTED_LINE_RATIO_THRESHOLD = 0.55
+
+
+def is_report_layout_fragmented(report: DictionaryReport) -> bool:
+    """Return True when OCR output collapsed into single-character / stub lines."""
+    return (
+        report.non_empty_lines >= FRAGMENTED_LINE_MIN_LINES
+        and report.fragmented_line_ratio >= FRAGMENTED_LINE_RATIO_THRESHOLD
+    )
 
 
 def should_trigger_quality_fallback(
@@ -971,7 +982,9 @@ def should_trigger_quality_fallback(
     threshold_percent: float = 75.0,
     min_words: int = DEFAULT_QUALITY_FALLBACK_MIN_WORDS,
 ) -> bool:
-    """Return True when Pass 1 dictionary or financial/IBAN quality is below threshold."""
+    """Return True when Pass 1 layout, dictionary, or financial/IBAN quality failed."""
+    if is_report_layout_fragmented(report):
+        return True
     financial = report.financial
     if financial is not None and financial.is_financial_document:
         if (
@@ -988,27 +1001,41 @@ def should_trigger_quality_fallback(
 
 
 def build_quality_fallback_config(config: OcrPipelineConfig) -> OcrPipelineConfig:
-    """Construct the escalated Pass 2 configuration for low-quality documents."""
-    if config.preset_id == "bank-monospace":
+    """Construct the Pass 2 recovery configuration for degraded or fragmented OCR.
+
+    If Pass 1 already ran Pillow filters or `bank-monospace`, Pass 2 deliberately
+    strips all Pillow plugins and falls back to clean native Tesseract 5 (`PSM 3`,
+    `400 DPI`, Sauvola) so any preprocessing mismatch recovers cleanly instead of
+    repeating the same failure mode.
+    """
+    used_pillow_plugin = (
+        config.plugin_enhance_contrast
+        or config.plugin_suppress_highlighter
+        or config.plugin_flatten_background
+        or config.plugin_thicken_strokes
+    )
+    if config.preset_id == "bank-monospace" or used_pillow_plugin:
+        is_bank = config.preset_id == "bank-monospace"
         return replace(
             config,
-            preset_id="bank-monospace",
+            preset_id="bank-monospace" if is_bank else "poor-scan",
             auto_detect_per_page=False,
-            oversample_dpi=max(config.oversample_dpi, 500),
+            oversample_dpi=max(config.oversample_dpi, 400),
             deskew=True,
             rotate_pages=True,
             rotate_pages_threshold=6.0,
-            clean=False,
+            clean=not is_bank,
             clean_final=False,
-            tesseract_psm=6,
+            tesseract_psm=3,
             tesseract_thresholding="sauvola",
             text_strategy="force-ocr",
             use_tesseract_config=True,
             use_dictionaries=True,
             use_system_dictionaries=True,
-            plugin_flatten_background=True,
-            plugin_thicken_strokes=True,
-            plugin_enhance_contrast=True,
+            plugin_flatten_background=False,
+            plugin_thicken_strokes=False,
+            plugin_enhance_contrast=False,
+            plugin_suppress_highlighter=False,
             enable_quality_fallback=False,
         )
 
@@ -1022,6 +1049,7 @@ def build_quality_fallback_config(config: OcrPipelineConfig) -> OcrPipelineConfi
         rotate_pages_threshold=5.0,
         clean=True,
         clean_final=False,
+        tesseract_psm=3,
         tesseract_thresholding="sauvola",
         text_strategy="force-ocr",
         use_tesseract_config=True,
@@ -1030,6 +1058,7 @@ def build_quality_fallback_config(config: OcrPipelineConfig) -> OcrPipelineConfi
         plugin_enhance_contrast=True,
         plugin_suppress_highlighter=True,
         plugin_flatten_background=True,
+        plugin_thicken_strokes=False,
         enable_quality_fallback=False,
     )
 
@@ -1038,7 +1067,22 @@ def is_fallback_result_better(
     pass1_report: DictionaryReport,
     pass2_report: DictionaryReport,
 ) -> bool:
-    """Return True strictly when Pass 2 measurably improves dictionary or IBAN/numeric quality."""
+    """Return True strictly when Pass 2 measurably improves layout, dictionary, or IBAN quality."""
+    frag1 = is_report_layout_fragmented(pass1_report)
+    frag2 = is_report_layout_fragmented(pass2_report)
+    if frag1 and not frag2:
+        has_pass2_content = pass2_report.total_words > 0 or (
+            pass2_report.financial is not None
+            and (
+                pass2_report.financial.valid_ibans > 0
+                or pass2_report.financial.currency_amounts > 0
+            )
+        )
+        if has_pass2_content:
+            return True
+    if frag2 and not frag1:
+        return False
+
     f1 = pass1_report.financial
     f2 = pass2_report.financial
     if f1 is not None and f2 is not None and (f1.is_financial_document or f2.is_financial_document):
@@ -1271,10 +1315,24 @@ def _run_standard_job_with_fallback(
         if pass1_report.unknown_sample:
             emit(f"[DICT] Top unrecognized tokens: {', '.join(pass1_report.unknown_sample[:8])}")
 
+        if is_report_layout_fragmented(pass1_report):
+            emit(
+                f"[LAYOUT] Fragmented lines detected in Pass 1 "
+                f"({pass1_report.fragmented_line_ratio * 100:.0f}% of "
+                f"{pass1_report.non_empty_lines} lines <= 2 chars)."
+            )
+
         if config.enable_quality_fallback and should_trigger_quality_fallback(
             pass1_report, threshold_percent=config.quality_fallback_threshold
         ):
             fallback_config = build_quality_fallback_config(config)
+            uses_plugin_pass2 = (
+                fallback_config.plugin_enhance_contrast
+                or fallback_config.plugin_suppress_highlighter
+                or fallback_config.plugin_flatten_background
+                or fallback_config.plugin_thicken_strokes
+            )
+            plugin_label = "Pillow plugin" if uses_plugin_pass2 else "plugin-free native Tesseract"
             emit(
                 f"[FALLBACK] Pass 1 quality below threshold "
                 f"(dict {pass1_report.coverage_percent:.1f}%"
@@ -1283,8 +1341,14 @@ def _run_standard_job_with_fallback(
                     if pass1_report.financial and pass1_report.financial.is_financial_document
                     else ""
                 )
+                + (
+                    f", fragmented {pass1_report.fragmented_line_ratio * 100:.0f}%"
+                    if is_report_layout_fragmented(pass1_report)
+                    else ""
+                )
                 + f"). Retrying Pass 2 ({fallback_config.preset_id}, "
-                f"{fallback_config.oversample_dpi} DPI, Sauvola, Pillow plugin, --force-ocr)..."
+                f"{fallback_config.oversample_dpi} DPI, PSM {fallback_config.tesseract_psm}, "
+                f"Sauvola, {plugin_label}, --force-ocr)..."
             )
             fallback_pdf = temp_dir / "pass2.pdf"
             fallback_sidecar = temp_dir / "pass2.txt"

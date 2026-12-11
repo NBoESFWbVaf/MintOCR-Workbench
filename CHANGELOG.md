@@ -5,6 +5,15 @@ All notable changes to **MintOCR Workbench** are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project strictly adheres to [Semantic Versioning 2.0.0](https://semver.org/).
 
+## [0.5.1] - 2026-12-11
+
+### Fixed
+
+- **Eliminated 1-Bit Floyd-Steinberg Dithering & DPI Stripping (`mintocr_workbench/ocrmypdf_plugin.py`):** Fixed a critical regression where converting `"L"` images back to `"1"` applied Pillow's default Floyd-Steinberg dithering up to three times on 1-bit scans, producing speckled noise and 1-character-per-line OCR collapse. `flatten_zebra_and_shadows()` and `enhance_ocr_contrast()` now pass 1-bit scans through untouched, `thicken_thin_strokes()` always outputs 8-bit grayscale (`"L"`), every stage preserves `image.info["dpi"]`, and `flatten_zebra_and_shadows()` widens its morphological background radius (~48 px) with a safe brightness floor (`>= 175`) so dark logos and bold headers never hollow out.
+- **Restored Full-Page `PSM 3`, Optimal `350 DPI`, and Valid Tesseract Config (`mintocr_workbench/core.py`, `dictionaries.py`):** Switched `bank-monospace` and `photo-capture` from `PSM 6` back to full-page `PSM 3` so multi-column bank statements with headers/logos never collapse vertically. Tuned `bank-monospace` to `350 DPI` (Tesseract 5 LSTM sweet spot), kept DE/EN DAWGs active while lowering non-dictionary penalties (`0.05`) so IBANs and amounts stay literal, removed invalid `\d+` regex syntax from `patterns.txt`, and made `--mintocr-thicken-strokes` opt-in rather than default.
+- **Fixed False `photo-capture` Routing (`mintocr_workbench/classifier.py`):** Raised 3x3 tile paper-brightness estimation from the 85th to the 95th percentile and switched the fast probe from `--psm 6` to `--psm 3` so dark bank banners no longer masquerade as uneven shadows.
+- **Added Fragmented-Line Detection & Clean Plugin-Free Pass 2 Recovery (`mintocr_workbench/core.py`, `dictionaries.py`):** Pass 1 now tracks `fragmented_line_ratio` (lines `<= 2` chars). When layout collapse occurs—or whenever a Pass 1 run using Pillow plugins or `bank-monospace` underperforms—Pass 2 automatically strips all Pillow plugins and recovers via clean native Tesseract 5 (`400 DPI`, `PSM 3`, Sauvola, `--force-ocr`).
+
 ## [0.5.0] - 2026-12-11
 
 ### Added

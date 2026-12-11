@@ -79,7 +79,7 @@ export const REPOSITORY_FILES: RepositoryFile[] = [
     path: 'mintocr_workbench/__init__.py',
     category: 'Core & Installer',
     language: 'python',
-    description: 'SemVer v0.5.0 package metadata and Freedesktop APP_ID',
+    description: 'SemVer v0.5.1 package metadata and Freedesktop APP_ID',
     content: pkgInitPy,
   },
   {
@@ -199,7 +199,7 @@ export const REPOSITORY_FILES: RepositoryFile[] = [
     path: 'debian/changelog',
     category: 'Debian Packaging',
     language: 'text',
-    description: 'Debian package changelog for v0.5.0-1',
+    description: 'Debian package changelog for v0.5.1-1',
     content: debianChangelog,
   },
   {
@@ -291,7 +291,7 @@ export const REPOSITORY_FILES: RepositoryFile[] = [
     path: 'CHANGELOG.md',
     category: 'Docs & Governance',
     language: 'markdown',
-    description: 'Keep-a-Changelog + Semantic Versioning 2.0.0 history (v0.5.0)',
+    description: 'Keep-a-Changelog + Semantic Versioning 2.0.0 history (v0.5.1)',
     content: changelogMd,
   },
   {
