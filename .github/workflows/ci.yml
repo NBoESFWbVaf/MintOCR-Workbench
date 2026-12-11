@@ -85,7 +85,7 @@ jobs:
           dpkg-deb --contents ../mintocr-workbench_*.deb
 
       - name: Upload Debian package artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: mintocr-workbench-${{ matrix.distro }}-deb
           path: ../mintocr-workbench_*.deb
