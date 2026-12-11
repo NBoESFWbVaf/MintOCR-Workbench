@@ -45,6 +45,17 @@ MintOCR Workbench generates a tailored Tesseract configuration file in `~/.confi
 - **Combined Editable DE/EN + APT Dictionaries (`wngerman`, `wamerican`):** Seeds editable `deu.txt`, `eng.txt`, and `patterns.txt` in `~/.config/mintocr-workbench/dictionaries/` (preserving custom edits across updates) and merges a fast, bounded subset of high-value umlaut and compound terms from `/usr/share/dict/ngerman` and `/usr/share/dict/american-english` into `user_words_file` without slowing down per-page recognition.
 - **Post-OCR Dictionary Scoring:** Whenever a `.txt` sidecar is generated (or when running `mintocr-workbench --check-dictionary <file.txt>`), the full `wngerman`, `wamerican`, and user wordlists calculate an overall dictionary match percentage and surface the most frequent unrecognized tokens.
 
+### 8. Pillow OCRmyPDF Preprocessing Plugin (`--plugin`)
+
+Yellow/green/pink highlighters, pale rubber stamps, and faded low-contrast photocopies often degrade Tesseract's line segmentation even with adaptive thresholding. MintOCR Workbench bundles a pure-Pillow OCRmyPDF plugin (`mintocr_workbench/ocrmypdf_plugin.py`) running inside `filter_ocr_image` so the visible PDF page remains completely unaltered while Tesseract receives a clean OCR raster:
+
+- **`--mintocr-suppress-highlighter`**: Uses C-level HSV saturation/value band masking to replace bright colored highlighters and pale stamps with pure white while leaving dark ink strokes intact.
+- **`--mintocr-enhance-contrast`**: Stretches faded grayscale histograms (`autocontrast`), deepens mid-tone strokes (`gamma = 1.15`), and applies mild `UnsharpMask` sharpening.
+
+### 9. Automatic Two-Pass Quality Fallback
+
+When enabled (default), MintOCR Workbench scores Pass 1 output against the combined DE/EN dictionaries. If dictionary coverage falls below **75%** (for documents with ≥ 10 recognized words) or yields 0 words, a second pass automatically retries with an escalated profile (`400 DPI`, `sauvola`, `--force-ocr`, `poor-scan` Tesseract config, and the Pillow plugin). Pass 2 replaces Pass 1 **only** when dictionary match measurably improves—ensuring fallback never degrades an already clean page.
+
 ## Built-In Preset Matrix
 
 | Preset ID | Target Documents | Oversample | Thresholding | Cleaning | Text Strategy |

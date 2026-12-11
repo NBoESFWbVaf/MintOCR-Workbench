@@ -1,3 +1,11 @@
+mintocr-workbench (0.4.0-1) unstable; urgency=medium
+
+  * Add Pillow-based OCRmyPDF preprocessing plugin (ocrmypdf_plugin.py) with contrast/gamma enhancement and HSV highlighter/stamp suppression.
+  * Add automatic two-pass quality fallback re-running OCR at 400 DPI + Sauvola + Pillow plugin when dictionary coverage falls below 75% (keeping whichever pass scores higher).
+  * Declare explicit python3-pil dependency in debian/control and install.sh.
+
+ -- MintOCR Workbench Maintainers <maintainers@mintocr.invalid>  Fri, 11 Dec 2026 06:30:00 +0000
+
 mintocr-workbench (0.3.0-1) unstable; urgency=medium
 
   * Add profile-specific --tesseract-config generation (preserve_interword_spaces, textord_heavy_nr, DAWG correction).

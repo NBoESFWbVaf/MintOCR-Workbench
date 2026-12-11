@@ -123,6 +123,20 @@ class MintOcrGtk4Window(Adw.ApplicationWindow):
         dict_row.append(open_dict_button)
         content_box.append(dict_row)
 
+        plugin_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        self.plugin_contrast_check = Gtk.CheckButton(label="Pillow contrast/gamma")
+        self.plugin_highlighter_check = Gtk.CheckButton(label="Suppress highlighters/stamps")
+        self.quality_fallback_check = Gtk.CheckButton(label="Auto two-pass fallback (<75%)")
+        self.quality_fallback_check.set_active(True)
+        for toggle in (
+            self.plugin_contrast_check,
+            self.plugin_highlighter_check,
+            self.quality_fallback_check,
+        ):
+            toggle.connect("toggled", self._on_plugin_or_fallback_toggled)
+            plugin_row.append(toggle)
+        content_box.append(plugin_row)
+
         self.queue_listbox = Gtk.ListBox()
         self.queue_listbox.add_css_class("boxed-list")
         drop_target = Gtk.DropTarget.new(Gio.File, Gdk.DragAction.COPY)
@@ -150,6 +164,9 @@ class MintOcrGtk4Window(Adw.ApplicationWindow):
     def _apply_preset(self, preset_id: str) -> None:
         preset = self.presets[preset_id]
         use_profile_cfg = self.tesseract_config_check.get_active()
+        self.plugin_contrast_check.set_active(preset.config.plugin_enhance_contrast)
+        self.plugin_highlighter_check.set_active(preset.config.plugin_suppress_highlighter)
+        self.quality_fallback_check.set_active(preset.config.enable_quality_fallback)
         self.config = replace(
             preset.config,
             use_tessdata_best=self.tessdata_best_check.get_active(),
@@ -185,6 +202,15 @@ class MintOcrGtk4Window(Adw.ApplicationWindow):
             use_tesseract_config=use_profile_cfg,
             use_dictionaries=use_profile_cfg,
             use_system_dictionaries=use_profile_cfg,
+        )
+        self._refresh_command_preview()
+
+    def _on_plugin_or_fallback_toggled(self, _check: Gtk.CheckButton) -> None:
+        self.config = replace(
+            self.config,
+            plugin_enhance_contrast=self.plugin_contrast_check.get_active(),
+            plugin_suppress_highlighter=self.plugin_highlighter_check.get_active(),
+            enable_quality_fallback=self.quality_fallback_check.get_active(),
         )
         self._refresh_command_preview()
 

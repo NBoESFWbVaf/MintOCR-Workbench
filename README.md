@@ -1,6 +1,6 @@
 # MintOCR Workbench
 
-**Version:** `0.3.0` (Semantic Versioning 2.0.0)  
+**Version:** `0.4.0` (Semantic Versioning 2.0.0)  
 **Primary Test System:** Linux Mint 22.3 (Cinnamon)  
 **Supported Distributions:** Debian 12 (Bookworm), Debian 13 (Trixie), Ubuntu 22.04/24.04 LTS, Linux Mint 22.x  
 **Display Servers:** Native **Wayland** and **X11**
@@ -10,11 +10,12 @@ MintOCR Workbench is an accuracy-focused graphical application for [OCRmyPDF](ht
 ## Key Capabilities
 
 - **Accuracy-Maximized OCR Pipelines:** Six curated presets (*Universal Adaptive*, *Poor Scans & Skewed Photocopies*, *Smartphone Photos & Uneven Shadows*, *Structured Tables & Forms*, *PDF/A Long-Term Archive*, *High-Throughput Batch Folders*) tuning oversampling DPI, deskew, rotation, grid-safe `unpaper` cleaning, and Tesseract 5 local adaptive binarization (`sauvola`, `adaptive-otsu`, `otsu`).
+- **Pillow OCRmyPDF Preprocessing Plugin & Two-Pass Quality Fallback:** Enhances only the OCR raster copy (leaving the visible PDF untouched) with HSV highlighter/stamp suppression (`--mintocr-suppress-highlighter`) and contrast/gamma normalization (`--mintocr-enhance-contrast`), backed by an automatic two-pass fallback that retries at 400 DPI + Sauvola whenever dictionary match falls below 75% and keeps whichever pass scores higher.
 - **Profile `--tesseract-config` & Combined DE/EN Dictionaries:** Generates profile-tuned Tesseract configs (`preserve_interword_spaces`, `textord_heavy_nr`, DAWG dictionary correction) backed by editable German/English user dictionaries (`deu.txt`, `eng.txt`, `patterns.txt`) combined with stable APT dictionaries (`wngerman`, `wamerican`) for bounded compound enrichment and post-OCR dictionary match scoring.
 - **Floating-Point `tessdata_best` Models (User Space):** Optional download and activation of official Tesseract floating-point LSTM models in `~/.local/share/mintocr-workbench/tessdata_best` via `TESSDATA_PREFIX`, automatically symlinking `osd.traineddata` and system configs without ever modifying `/usr/share/tesseract-ocr`.
 - **Active Desktop Theme Synchronization:** Automatically inherits the user's active Light or Dark desktop theme via `Gtk.Settings` (GTK3) and `Adw.StyleManager` (GTK4/libadwaita) without hardcoded color overrides.
 - **Native Wayland & X11 Compatibility:** Uses XDG Desktop Portal file dialogs (`Gtk.FileChooserNative`), native GTK clipboard and drag-and-drop, and matching Freedesktop Application ID (`io.github.mintocr.Workbench`) with zero X11-only API calls.
-- **Minimal Stable Dependencies:** Core GTK3 installation requires only `python3`, `python3-gi`, `python3-gi-cairo`, `gir1.2-gtk-3.0`, `ocrmypdf`, `tesseract-ocr`, `tesseract-ocr-deu`, `tesseract-ocr-eng`, plus recommended `unpaper`, `wngerman`, and `wamerican`.
+- **Minimal Stable Dependencies:** Core GTK3 installation requires only `python3`, `python3-gi`, `python3-gi-cairo`, `python3-pil`, `gir1.2-gtk-3.0`, `ocrmypdf`, `tesseract-ocr`, `tesseract-ocr-deu`, `tesseract-ocr-eng`, plus recommended `unpaper`, `wngerman`, and `wamerican`.
 - **Conflict & Distro Compatibility Guard:** Automatically validates mutually exclusive OCRmyPDF flags (such as `--redo-ocr` vs `--deskew`/`--clean`) and adapts to the host's installed `ocrmypdf` version.
 
 ## Quick Installation

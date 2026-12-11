@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# MintOCR Workbench v0.3.0 turnkey installer for Linux Mint, Debian, and Ubuntu.
+# MintOCR Workbench v0.4.0 turnkey installer for Linux Mint, Debian, and Ubuntu.
 # Installs strictly stable APT packages (GTK3-first, optional GTK4/libadwaita,
-# DE/EN dictionaries wngerman + wamerican) and registers the Wayland/X11 launcher.
+# Pillow preprocessing plugin, DE/EN dictionaries wngerman + wamerican).
 
 set -euo pipefail
 
@@ -112,6 +112,7 @@ if [[ "${SKIP_APT}" -eq 0 ]]; then
     python3
     python3-gi
     python3-gi-cairo
+    python3-pil
     gir1.2-gtk-3.0
     ocrmypdf
     tesseract-ocr

@@ -68,6 +68,7 @@ export function LinuxPackageView({
       'python3',
       'python3-gi',
       'python3-gi-cairo',
+      'python3-pil',
       'gir1.2-gtk-3.0',
       'ocrmypdf',
       'tesseract-ocr',
@@ -83,7 +84,7 @@ export function LinuxPackageView({
   }, [includeGtk4, effectiveLangs]);
 
   const conventionalCommitMessage =
-    'feat(ocr): add profile --tesseract-config and combined DE/EN dictionaries (v0.3.0)';
+    'feat(ocr): add Pillow preprocessing plugin and two-pass quality fallback (v0.4.0)';
 
   const copyText = async (id: string, value: string) => {
     try {
@@ -128,7 +129,7 @@ export function LinuxPackageView({
           className="inline-flex items-center gap-2 rounded-md bg-[var(--mint-accent)] px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-[var(--mint-accent-hover)] disabled:opacity-60 whitespace-nowrap shrink-0"
         >
           <Download className="h-3.5 w-3.5" />
-          {exportingArchive ? 'Building Archive...' : 'Download .tar.gz (v0.3.0)'}
+          {exportingArchive ? 'Building Archive...' : 'Download .tar.gz (v0.4.0)'}
         </button>
       </div>
 

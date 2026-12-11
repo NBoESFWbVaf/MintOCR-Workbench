@@ -383,17 +383,17 @@ export default function App() {
           content: file.content,
           executable: file.executable,
         })),
-        'mintocr-workbench-0.3.0',
+        'mintocr-workbench-0.4.0',
       );
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = 'mintocr-workbench-0.3.0.tar.gz';
+      link.download = 'mintocr-workbench-0.4.0.tar.gz';
       document.body.appendChild(link);
       link.click();
       link.remove();
       URL.revokeObjectURL(url);
-      showToast('Exported mintocr-workbench-0.3.0.tar.gz (ready for Linux Mint / Debian).');
+      showToast('Exported mintocr-workbench-0.4.0.tar.gz (ready for Linux Mint / Debian).');
     } finally {
       setExportingArchive(false);
     }
@@ -432,7 +432,7 @@ export default function App() {
             </span>
           </div>
           <p className="mt-1.5 text-xs text-[var(--ink-muted)] font-mono tabular-nums">
-            v0.3.0 · GTK3-first · Wayland/X11
+            v0.4.0 · GTK3-first · Wayland/X11
           </p>
         </div>
 
@@ -1225,7 +1225,42 @@ export default function App() {
                         />
                         <span>Downsample large imgs</span>
                       </label>
+                      <label className="flex items-center gap-2 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={config.pluginEnhanceContrast}
+                          onChange={(e) =>
+                            updateConfig({ pluginEnhanceContrast: e.target.checked })
+                          }
+                          className="accent-[var(--mint-accent)]"
+                        />
+                        <span>Pillow contrast/gamma</span>
+                      </label>
+                      <label className="flex items-center gap-2 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={config.pluginSuppressHighlighter}
+                          onChange={(e) =>
+                            updateConfig({ pluginSuppressHighlighter: e.target.checked })
+                          }
+                          className="accent-[var(--mint-accent)]"
+                        />
+                        <span>Suppress highlighters</span>
+                      </label>
                     </div>
+                    <label className="flex items-center gap-2 text-xs text-[var(--ink)] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={config.enableQualityFallback}
+                        onChange={(e) =>
+                          updateConfig({ enableQualityFallback: e.target.checked })
+                        }
+                        className="accent-[var(--mint-accent)]"
+                      />
+                      <span>
+                        Auto two-pass fallback (retry at 400 DPI + Sauvola if dict match &lt; 75%)
+                      </span>
+                    </label>
 
                     <div>
                       <label
@@ -1369,7 +1404,7 @@ export default function App() {
           <div className="flex items-center gap-2">
             <Terminal className="h-3.5 w-3.5 text-[var(--mint-accent)]" />
             <span>
-              MintOCR Workbench v0.3.0 · MIT License · Stable Debian / Ubuntu / Linux Mint 22.3
+              MintOCR Workbench v0.4.0 · MIT License · Stable Debian / Ubuntu / Linux Mint 22.3
             </span>
           </div>
           <div className="flex items-center gap-4">

@@ -129,6 +129,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(
             f"Dictionaries:  {sys_dicts or 'user-only'} (user dir: {caps.dictionaries_dir})"
         )
+        print(
+            f"Pillow plugin: {'available' if caps.has_pillow else 'missing (install python3-pil)'}"
+        )
         print(f"unpaper:       {'available' if caps.has_unpaper else 'missing (recommended)'}")
         print(f"pngquant:      {'available' if caps.has_pngquant else 'optional'}")
         return 0 if caps.ocrmypdf_path else 1

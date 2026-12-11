@@ -17,6 +17,7 @@ By default, `./install.sh` installs the following minimal stable APT packages:
 | --- | --- | --- |
 | `python3` | Runtime (>= 3.10) | Required |
 | `python3-gi`, `python3-gi-cairo` | GObject Introspection bindings | Required |
+| `python3-pil` | Pillow imaging library for OCRmyPDF preprocessing plugin | Required |
 | `gir1.2-gtk-3.0` | Primary GTK3 toolkit (pre-installed on Linux Mint Cinnamon) | Required |
 | `ocrmypdf` | Core OCR PDF pipeline | Required |
 | `tesseract-ocr` | LSTM OCR engine | Required |
@@ -68,7 +69,7 @@ To build and install a native system package managed by `dpkg`/`apt`:
 sudo apt-get update
 sudo apt-get install -y debhelper dpkg-dev
 ./scripts/build-deb.sh
-sudo apt-get install -y ../mintocr-workbench_0.3.0-1_all.deb
+sudo apt-get install -y ../mintocr-workbench_0.4.0-1_all.deb
 ```
 
 ## 3. Verifying Your Installation
@@ -83,6 +84,7 @@ Expected output on Linux Mint 22.3 (Ubuntu 24.04 Noble base):
 - `Languages: deu, eng, osd`
 - `tessdata_best: deu, eng (~/.local/share/mintocr-workbench/tessdata_best)` (when installed)
 - `Dictionaries: deu=ngerman, eng=american-english (user dir: ~/.config/mintocr-workbench/dictionaries)`
+- `Pillow plugin: available`
 - `unpaper: available`
 - `Session: wayland` or `x11`
 

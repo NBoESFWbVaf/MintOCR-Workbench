@@ -8,19 +8,22 @@ standard library.
 
 from __future__ import annotations
 
+import importlib.util
 import os
 import re
 import shlex
 import shutil
 import subprocess
+import tempfile
 import threading
 import urllib.error
 import urllib.request
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Callable, Optional, Sequence
 
 from mintocr_workbench.dictionaries import (
+    DictionaryReport,
     evaluate_text_dictionary_coverage,
     find_system_dictionaries,
     get_dictionaries_dir,
@@ -44,6 +47,11 @@ def get_tessdata_best_dir() -> Path:
     xdg_data_home = os.environ.get("XDG_DATA_HOME")
     base = Path(xdg_data_home) if xdg_data_home else Path.home() / ".local" / "share"
     return base / "mintocr-workbench" / "tessdata_best"
+
+
+def get_plugin_file_path() -> Path:
+    """Return the absolute path to the bundled OCRmyPDF Pillow preprocessing plugin."""
+    return Path(__file__).resolve().with_name("ocrmypdf_plugin.py")
 
 
 def find_system_tessdata_dir() -> Optional[Path]:
@@ -134,7 +142,7 @@ def download_tessdata_best(
 
         request = urllib.request.Request(
             url,
-            headers={"User-Agent": "MintOCR-Workbench/0.3.0"},
+            headers={"User-Agent": "MintOCR-Workbench/0.4.0"},
         )
         try:
             with urllib.request.urlopen(request, timeout=timeout_seconds) as response:
@@ -180,6 +188,7 @@ class SystemCapabilities:
     best_languages: tuple[str, ...] = ()
     dictionaries_dir: Path = field(default_factory=get_dictionaries_dir)
     system_dictionaries: tuple[tuple[str, Path], ...] = ()
+    has_pillow: bool = True
 
     @property
     def system_dictionary_map(self) -> dict[str, Path]:
@@ -212,6 +221,10 @@ class OcrPipelineConfig:
     use_tesseract_config: bool = True
     use_dictionaries: bool = True
     use_system_dictionaries: bool = True
+    plugin_enhance_contrast: bool = False
+    plugin_suppress_highlighter: bool = False
+    enable_quality_fallback: bool = True
+    quality_fallback_threshold: float = 75.0
     oversample_dpi: int = 300
     deskew: bool = True
     rotate_pages: bool = True
@@ -317,6 +330,8 @@ def get_builtin_presets() -> dict[str, OptimizationPreset]:
             config=OcrPipelineConfig(
                 preset_id="poor-scan",
                 languages=["deu", "eng"],
+                plugin_enhance_contrast=True,
+                plugin_suppress_highlighter=True,
                 oversample_dpi=400,
                 deskew=True,
                 rotate_pages=True,
@@ -344,6 +359,8 @@ def get_builtin_presets() -> dict[str, OptimizationPreset]:
             config=OcrPipelineConfig(
                 preset_id="photo-capture",
                 languages=["deu", "eng"],
+                plugin_enhance_contrast=True,
+                plugin_suppress_highlighter=True,
                 oversample_dpi=350,
                 deskew=True,
                 rotate_pages=True,
@@ -508,6 +525,7 @@ def probe_system_capabilities() -> SystemCapabilities:
     best_dir = get_tessdata_best_dir()
     best_languages = list_installed_best_languages(best_dir)
     system_dicts = tuple(sorted(find_system_dictionaries().items()))
+    has_pillow = importlib.util.find_spec("PIL") is not None
 
     return SystemCapabilities(
         ocrmypdf_path=ocrmypdf_path,
@@ -523,6 +541,7 @@ def probe_system_capabilities() -> SystemCapabilities:
         best_languages=best_languages,
         dictionaries_dir=get_dictionaries_dir(),
         system_dictionaries=system_dicts,
+        has_pillow=has_pillow,
     )
 
 
@@ -602,7 +621,30 @@ def validate_pipeline_config(
             )
         )
 
+    if not (0.0 <= config.quality_fallback_threshold <= 100.0):
+        issues.append(
+            ValidationIssue(
+                severity="error",
+                code="INVALID_FALLBACK_THRESHOLD",
+                message="Quality fallback threshold must be between 0% and 100%.",
+            )
+        )
+
     if capabilities is not None:
+        if (
+            config.plugin_enhance_contrast or config.plugin_suppress_highlighter
+        ) and not capabilities.has_pillow:
+            issues.append(
+                ValidationIssue(
+                    severity="warning",
+                    code="PILLOW_NOT_INSTALLED",
+                    message=(
+                        "python3-pil (Pillow) is not installed; preprocessing plugin "
+                        "options will be omitted until `sudo apt install python3-pil` is run."
+                    ),
+                )
+            )
+
         if config.use_tessdata_best and config.languages:
             missing_best = [
                 lang for lang in config.languages if lang not in capabilities.best_languages
@@ -736,6 +778,7 @@ def build_ocrmypdf_command(
     config: OcrPipelineConfig,
     capabilities: Optional[SystemCapabilities] = None,
     tesseract_config_path: Optional[Path] = None,
+    sidecar_path_override: Optional[Path] = None,
 ) -> list[str]:
     """Build a deterministic, shell-safe OCRmyPDF argument vector."""
     binary = (
@@ -744,6 +787,16 @@ def build_ocrmypdf_command(
         else "ocrmypdf"
     )
     command: list[str] = [binary]
+
+    use_plugin = (
+        config.plugin_enhance_contrast or config.plugin_suppress_highlighter
+    ) and (capabilities is None or capabilities.has_pillow)
+    if use_plugin:
+        command.extend(["--plugin", str(get_plugin_file_path())])
+        if config.plugin_enhance_contrast:
+            command.append("--mintocr-enhance-contrast")
+        if config.plugin_suppress_highlighter:
+            command.append("--mintocr-suppress-highlighter")
 
     if config.languages:
         command.extend(["-l", "+".join(config.languages)])
@@ -805,7 +858,9 @@ def build_ocrmypdf_command(
 
     command.extend(["--jobs", str(max(1, config.jobs))])
 
-    if config.write_sidecar_text:
+    if sidecar_path_override is not None:
+        command.extend(["--sidecar", str(sidecar_path_override)])
+    elif config.write_sidecar_text:
         sidecar_path = output_path.with_suffix(".txt")
         command.extend(["--sidecar", str(sidecar_path)])
 
@@ -824,15 +879,75 @@ def format_command_preview(
     return joined
 
 
-def run_ocrmypdf_job(
+DEFAULT_QUALITY_FALLBACK_MIN_WORDS = 10
+
+
+def should_trigger_quality_fallback(
+    report: DictionaryReport,
+    threshold_percent: float = 75.0,
+    min_words: int = DEFAULT_QUALITY_FALLBACK_MIN_WORDS,
+) -> bool:
+    """Return True when Pass 1 dictionary coverage is below threshold or empty."""
+    if report.total_words == 0:
+        return True
+    return report.total_words >= min_words and report.coverage_percent < threshold_percent
+
+
+def build_quality_fallback_config(config: OcrPipelineConfig) -> OcrPipelineConfig:
+    """Construct the escalated Pass 2 configuration for low-quality documents."""
+    return replace(
+        config,
+        preset_id="poor-scan",
+        oversample_dpi=max(config.oversample_dpi, 400),
+        deskew=True,
+        rotate_pages=True,
+        rotate_pages_threshold=5.0,
+        clean=True,
+        clean_final=False,
+        tesseract_thresholding="sauvola",
+        text_strategy="force-ocr",
+        use_tesseract_config=True,
+        use_dictionaries=True,
+        use_system_dictionaries=True,
+        plugin_enhance_contrast=True,
+        plugin_suppress_highlighter=True,
+        enable_quality_fallback=False,
+    )
+
+
+def is_fallback_result_better(
+    pass1_report: DictionaryReport,
+    pass2_report: DictionaryReport,
+) -> bool:
+    """Return True strictly when Pass 2 measurably improves dictionary-verified text."""
+    if pass2_report.total_words == 0:
+        return False
+    if pass1_report.total_words == 0:
+        return pass2_report.matched_words > 0 or pass2_report.total_words > 0
+    if (
+        pass2_report.matched_words > pass1_report.matched_words
+        and pass2_report.coverage_percent >= pass1_report.coverage_percent
+    ):
+        return True
+    if (
+        pass2_report.coverage_percent > pass1_report.coverage_percent
+        and pass2_report.total_words >= int(pass1_report.total_words * 0.8)
+    ):
+        return True
+    return False
+
+
+def _execute_single_ocrmypdf_pass(
     input_path: Path,
     output_path: Path,
     config: OcrPipelineConfig,
-    capabilities: Optional[SystemCapabilities] = None,
-    cancel_event: Optional[threading.Event] = None,
-    on_log_line: Optional[Callable[[str], None]] = None,
+    capabilities: Optional[SystemCapabilities],
+    *,
+    sidecar_path: Optional[Path],
+    cancel_event: Optional[threading.Event],
+    on_log_line: Optional[Callable[[str], None]],
 ) -> JobResult:
-    """Execute a single OCRmyPDF job with streaming stderr/stdout log capture."""
+    """Execute one OCRmyPDF pass and stream stdout/stderr lines."""
     generated_cfg_path: Optional[Path] = None
     if config.use_tesseract_config:
         dict_dir = capabilities.dictionaries_dir if capabilities is not None else None
@@ -852,6 +967,7 @@ def run_ocrmypdf_job(
         config,
         capabilities,
         tesseract_config_path=generated_cfg_path,
+        sidecar_path_override=sidecar_path,
     )
     env = build_ocrmypdf_env(config, capabilities)
     collected_lines: list[str] = []
@@ -895,35 +1011,6 @@ def run_ocrmypdf_job(
             break
 
     return_code = process.wait()
-
-    if return_code == 0 and not cancelled and config.write_sidecar_text:
-        sidecar_path = output_path.with_suffix(".txt")
-        if sidecar_path.is_file():
-            sidecar_text = sidecar_path.read_text(encoding="utf-8", errors="ignore")
-            report = evaluate_text_dictionary_coverage(
-                sidecar_text,
-                config.languages,
-                dictionaries_dir=capabilities.dictionaries_dir if capabilities else None,
-                system_dictionaries=(
-                    capabilities.system_dictionary_map if capabilities else None
-                ),
-            )
-            sources = ", ".join(report.dictionaries_used) or "none"
-            summary_line = (
-                f"[DICT] Dictionary match: {report.coverage_percent:.1f}% "
-                f"({report.matched_words}/{report.total_words} words via {sources})"
-            )
-            collected_lines.append(summary_line)
-            if on_log_line:
-                on_log_line(summary_line)
-            if report.unknown_sample:
-                unknown_line = (
-                    f"[DICT] Top unrecognized tokens: {', '.join(report.unknown_sample[:8])}"
-                )
-                collected_lines.append(unknown_line)
-                if on_log_line:
-                    on_log_line(unknown_line)
-
     return JobResult(
         input_path=input_path,
         output_path=output_path,
@@ -931,4 +1018,132 @@ def run_ocrmypdf_job(
         command=command,
         log_output="\n".join(collected_lines),
         cancelled=cancelled,
+    )
+
+
+def run_ocrmypdf_job(
+    input_path: Path,
+    output_path: Path,
+    config: OcrPipelineConfig,
+    capabilities: Optional[SystemCapabilities] = None,
+    cancel_event: Optional[threading.Event] = None,
+    on_log_line: Optional[Callable[[str], None]] = None,
+) -> JobResult:
+    """Execute an OCRmyPDF job with optional two-pass dictionary quality fallback."""
+    extra_logs: list[str] = []
+
+    def emit(message: str) -> None:
+        extra_logs.append(message)
+        if on_log_line:
+            on_log_line(message)
+
+    with tempfile.TemporaryDirectory(prefix="mintocr-pass-") as temp_dir_str:
+        temp_dir = Path(temp_dir_str)
+        persistent_sidecar = output_path.with_suffix(".txt") if config.write_sidecar_text else None
+        pass1_sidecar = (
+            persistent_sidecar
+            if persistent_sidecar is not None
+            else (temp_dir / "pass1.txt" if config.enable_quality_fallback else None)
+        )
+
+        pass1_result = _execute_single_ocrmypdf_pass(
+            input_path,
+            output_path,
+            config,
+            capabilities,
+            sidecar_path=pass1_sidecar,
+            cancel_event=cancel_event,
+            on_log_line=on_log_line,
+        )
+
+        if not pass1_result.succeeded or pass1_sidecar is None or not pass1_sidecar.is_file():
+            return pass1_result
+
+        pass1_text = pass1_sidecar.read_text(encoding="utf-8", errors="ignore")
+        pass1_report = evaluate_text_dictionary_coverage(
+            pass1_text,
+            config.languages,
+            dictionaries_dir=capabilities.dictionaries_dir if capabilities else None,
+            system_dictionaries=(
+                capabilities.system_dictionary_map if capabilities else None
+            ),
+        )
+        sources = ", ".join(pass1_report.dictionaries_used) or "none"
+        emit(
+            f"[DICT] Pass 1 dictionary match: {pass1_report.coverage_percent:.1f}% "
+            f"({pass1_report.matched_words}/{pass1_report.total_words} words via {sources})"
+        )
+        if pass1_report.unknown_sample:
+            emit(f"[DICT] Top unrecognized tokens: {', '.join(pass1_report.unknown_sample[:8])}")
+
+        if config.enable_quality_fallback and should_trigger_quality_fallback(
+            pass1_report, threshold_percent=config.quality_fallback_threshold
+        ):
+            emit(
+                f"[FALLBACK] Pass 1 coverage ({pass1_report.coverage_percent:.1f}%) below "
+                f"{config.quality_fallback_threshold:.0f}% threshold. Retrying Pass 2 "
+                "(400 DPI, Sauvola, Pillow plugin, --force-ocr)..."
+            )
+            fallback_config = build_quality_fallback_config(config)
+            fallback_pdf = temp_dir / "pass2.pdf"
+            fallback_sidecar = temp_dir / "pass2.txt"
+            pass2_result = _execute_single_ocrmypdf_pass(
+                input_path,
+                fallback_pdf,
+                fallback_config,
+                capabilities,
+                sidecar_path=fallback_sidecar,
+                cancel_event=cancel_event,
+                on_log_line=on_log_line,
+            )
+            if pass2_result.succeeded and fallback_pdf.is_file() and fallback_sidecar.is_file():
+                pass2_text = fallback_sidecar.read_text(encoding="utf-8", errors="ignore")
+                pass2_report = evaluate_text_dictionary_coverage(
+                    pass2_text,
+                    config.languages,
+                    dictionaries_dir=capabilities.dictionaries_dir if capabilities else None,
+                    system_dictionaries=(
+                        capabilities.system_dictionary_map if capabilities else None
+                    ),
+                )
+                emit(
+                    f"[FALLBACK] Pass 2 dictionary match: {pass2_report.coverage_percent:.1f}% "
+                    f"({pass2_report.matched_words}/{pass2_report.total_words} words)"
+                )
+                if is_fallback_result_better(pass1_report, pass2_report):
+                    shutil.move(str(fallback_pdf), str(output_path))
+                    if persistent_sidecar is not None:
+                        shutil.copy2(str(fallback_sidecar), str(persistent_sidecar))
+                    emit(
+                        f"[FALLBACK] Pass 2 improved recognition "
+                        f"({pass1_report.coverage_percent:.1f}% -> {pass2_report.coverage_percent:.1f}%). "
+                        "Kept Pass 2 output."
+                    )
+                    combined_log = "\n".join(
+                        chunk for chunk in (pass1_result.log_output, pass2_result.log_output, *extra_logs) if chunk
+                    )
+                    return JobResult(
+                        input_path=input_path,
+                        output_path=output_path,
+                        return_code=0,
+                        command=pass2_result.command,
+                        log_output=combined_log,
+                        cancelled=False,
+                    )
+                emit(
+                    f"[FALLBACK] Pass 2 did not beat Pass 1 "
+                    f"({pass2_report.coverage_percent:.1f}% vs {pass1_report.coverage_percent:.1f}%). "
+                    "Kept Pass 1 output."
+                )
+
+    combined_log = "\n".join(
+        chunk for chunk in (pass1_result.log_output, *extra_logs) if chunk
+    )
+    return JobResult(
+        input_path=pass1_result.input_path,
+        output_path=pass1_result.output_path,
+        return_code=pass1_result.return_code,
+        command=pass1_result.command,
+        log_output=combined_log,
+        cancelled=pass1_result.cancelled,
     )

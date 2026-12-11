@@ -5,6 +5,16 @@ All notable changes to **MintOCR Workbench** are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project strictly adheres to [Semantic Versioning 2.0.0](https://semver.org/).
 
+## [0.4.0] - 2026-12-11
+
+### Added
+
+- **Pillow OCRmyPDF Preprocessing Plugin (`mintocr_workbench/ocrmypdf_plugin.py`):** Hooks into OCRmyPDF's `filter_ocr_image` stage via `--plugin` so the visible PDF remains visually unaltered while Tesseract receives an enhanced OCR copy:
+  - `--mintocr-suppress-highlighter`: C-accelerated HSV saturation/value band masking removes bright yellow/green/pink/cyan highlighters and pale stamps while preserving dark text strokes.
+  - `--mintocr-enhance-contrast`: Grayscale autocontrast stretching, subtle stroke gamma lift (`1.15`), and mild `UnsharpMask` sharpening.
+- **Automatic Two-Pass Quality Fallback (`enable_quality_fallback`):** Scores Pass 1 recognized text against DE/EN user + APT dictionaries; when coverage drops below 75% (or 0 words are detected), automatically runs Pass 2 at 400 DPI with Sauvola thresholding, `--force-ocr`, and the Pillow plugin, keeping Pass 2 strictly when dictionary match measurably improves.
+- Explicit `python3-pil` stable APT dependency in `install.sh` and `debian/control`, Pillow plugin probe in `--check-system`, and native GTK3, GTK4/libadwaita, and Web Workbench controls.
+
 ## [0.3.0] - 2026-12-11
 
 ### Added

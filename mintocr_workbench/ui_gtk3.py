@@ -251,6 +251,24 @@ class MintOcrGtk3Window(Gtk.ApplicationWindow):
         dict_row.pack_end(open_dict_button, False, False, 0)
         controls_box.pack_start(dict_row, False, False, 0)
 
+        self.plugin_contrast_check = Gtk.CheckButton.new_with_label(
+            "Pillow plugin: enhance contrast, gamma & sharpness (--mintocr-enhance-contrast)"
+        )
+        self.plugin_highlighter_check = Gtk.CheckButton.new_with_label(
+            "Pillow plugin: suppress highlighters & pale stamps (--mintocr-suppress-highlighter)"
+        )
+        self.quality_fallback_check = Gtk.CheckButton.new_with_label(
+            "Auto two-pass quality fallback (re-OCR at 400 DPI + Sauvola if dict match < 75%)"
+        )
+        self.quality_fallback_check.set_active(True)
+        for plugin_toggle in (
+            self.plugin_contrast_check,
+            self.plugin_highlighter_check,
+            self.quality_fallback_check,
+        ):
+            plugin_toggle.connect("toggled", self._on_control_changed)
+            controls_box.pack_start(plugin_toggle, False, False, 0)
+
         self.validation_label = Gtk.Label()
         self.validation_label.set_xalign(0.0)
         self.validation_label.set_line_wrap(True)
@@ -307,6 +325,9 @@ class MintOcrGtk3Window(Gtk.ApplicationWindow):
         self.clean_check.set_active(cfg.clean)
         self.clean_final_check.set_active(cfg.clean_final)
         self.sidecar_check.set_active(cfg.write_sidecar_text)
+        self.plugin_contrast_check.set_active(cfg.plugin_enhance_contrast)
+        self.plugin_highlighter_check.set_active(cfg.plugin_suppress_highlighter)
+        self.quality_fallback_check.set_active(cfg.enable_quality_fallback)
         self._sync_config_from_widgets()
 
     def _sync_config_from_widgets(self) -> None:
@@ -325,6 +346,9 @@ class MintOcrGtk3Window(Gtk.ApplicationWindow):
             use_tesseract_config=use_profile_cfg,
             use_dictionaries=use_profile_cfg,
             use_system_dictionaries=use_profile_cfg,
+            plugin_enhance_contrast=self.plugin_contrast_check.get_active(),
+            plugin_suppress_highlighter=self.plugin_highlighter_check.get_active(),
+            enable_quality_fallback=self.quality_fallback_check.get_active(),
             oversample_dpi=int(self.oversample_spin.get_value()),
             deskew=self.deskew_check.get_active(),
             rotate_pages=self.rotate_check.get_active(),

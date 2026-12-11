@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import re
 import tempfile
 import unittest
@@ -13,21 +14,26 @@ from mintocr_workbench.core import (
     SystemCapabilities,
     build_ocrmypdf_command,
     build_ocrmypdf_env,
+    build_quality_fallback_config,
     format_command_preview,
     get_builtin_presets,
+    is_fallback_result_better,
     list_installed_best_languages,
     parse_version_tuple,
     resolve_output_path,
+    should_trigger_quality_fallback,
     sync_system_tessdata_symlinks,
     validate_language_code,
     validate_pipeline_config,
 )
 from mintocr_workbench.dictionaries import (
+    DictionaryReport,
     build_active_user_words_file,
     ensure_user_dictionaries,
     evaluate_text_dictionary_coverage,
     write_tesseract_config_file,
 )
+from mintocr_workbench.ocrmypdf_plugin import build_gamma_lut, preprocess_ocr_image
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -262,6 +268,82 @@ class TestCorePipeline(unittest.TestCase):
             self.assertIn("XyzGlitchToken", report.unknown_sample)
             self.assertIn("ngerman", report.dictionaries_used)
             self.assertIn("american-english", report.dictionaries_used)
+
+    def test_pillow_plugin_cli_flags_and_gamma_lut(self) -> None:
+        config = OcrPipelineConfig(
+            plugin_enhance_contrast=True,
+            plugin_suppress_highlighter=True,
+        )
+        command = build_ocrmypdf_command(Path("scan.pdf"), Path("scan_ocr.pdf"), config)
+        self.assertIn("--plugin", command)
+        self.assertIn("--mintocr-enhance-contrast", command)
+        self.assertIn("--mintocr-suppress-highlighter", command)
+
+        lut = build_gamma_lut(1.15)
+        self.assertEqual(len(lut), 256)
+        self.assertEqual(lut[0], 0)
+        self.assertEqual(lut[255], 255)
+        self.assertLess(lut[128], 128)
+
+        if importlib.util.find_spec("PIL") is not None:
+            from PIL import Image
+
+            sample = Image.new("RGB", (4, 2), (255, 255, 255))
+            # Yellow highlighter pixel vs dark ink pixel
+            sample.putpixel((0, 0), (255, 255, 90))
+            sample.putpixel((1, 0), (20, 20, 20))
+            cleaned = preprocess_ocr_image(
+                sample, enhance_contrast=False, suppress_highlighter=True
+            )
+            self.assertEqual(cleaned.getpixel((0, 0)), (255, 255, 255))
+            self.assertEqual(cleaned.getpixel((1, 0)), (20, 20, 20))
+
+    def test_two_pass_quality_fallback_trigger_and_selection(self) -> None:
+        low_report = DictionaryReport(
+            total_words=40,
+            matched_words=24,
+            coverage_percent=60.0,
+            dictionaries_used=("user:deu",),
+            unknown_sample=("Glitch",),
+        )
+        high_report = DictionaryReport(
+            total_words=42,
+            matched_words=38,
+            coverage_percent=90.5,
+            dictionaries_used=("user:deu",),
+            unknown_sample=(),
+        )
+        tiny_report = DictionaryReport(
+            total_words=3,
+            matched_words=1,
+            coverage_percent=33.3,
+            dictionaries_used=("user:deu",),
+            unknown_sample=("Xyz",),
+        )
+        empty_report = DictionaryReport(
+            total_words=0,
+            matched_words=0,
+            coverage_percent=100.0,
+            dictionaries_used=("user:deu",),
+            unknown_sample=(),
+        )
+
+        self.assertTrue(should_trigger_quality_fallback(low_report, threshold_percent=75.0))
+        self.assertFalse(should_trigger_quality_fallback(high_report, threshold_percent=75.0))
+        self.assertFalse(should_trigger_quality_fallback(tiny_report, threshold_percent=75.0))
+        self.assertTrue(should_trigger_quality_fallback(empty_report, threshold_percent=75.0))
+
+        self.assertTrue(is_fallback_result_better(low_report, high_report))
+        self.assertFalse(is_fallback_result_better(high_report, low_report))
+        self.assertFalse(is_fallback_result_better(low_report, empty_report))
+
+        escalated = build_quality_fallback_config(OcrPipelineConfig(oversample_dpi=300))
+        self.assertEqual(escalated.oversample_dpi, 400)
+        self.assertEqual(escalated.tesseract_thresholding, "sauvola")
+        self.assertEqual(escalated.text_strategy, "force-ocr")
+        self.assertTrue(escalated.plugin_enhance_contrast)
+        self.assertTrue(escalated.plugin_suppress_highlighter)
+        self.assertFalse(escalated.enable_quality_fallback)
 
     def test_ui_modules_contain_no_x11_only_apis(self) -> None:
         """Ensure Wayland compatibility by forbidding X11-only APIs in GTK modules."""
