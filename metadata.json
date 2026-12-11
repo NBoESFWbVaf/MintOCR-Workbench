@@ -1,6 +1,6 @@
 {
-  "name": "",
-  "description": "",
+  "name": "MintOCR Workbench",
+  "description": "Accuracy-focused graphical workbench and Wayland/X11 GTK3-first Linux package for OCRmyPDF on Linux Mint, Debian, and Ubuntu.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

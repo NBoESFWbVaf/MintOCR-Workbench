@@ -1,0 +1,50 @@
+# OCR Accuracy Optimization Guide
+
+Default OCRmyPDF invocations preserve speed and original image fidelity, which can leave significant text recognition accuracy untapped on low-DPI office scans, skewed photocopies, shadowed smartphone captures, or dense tables. MintOCR Workbench configures OCRmyPDF's preprocessing and Tesseract 5 parameters to maximize character and word accuracy.
+
+## Why Each Stage Improves Recognition
+
+### 1. DPI Oversampling (`--oversample 300` / `--oversample 400`)
+
+Tesseract 5's LSTM neural network achieves peak accuracy when capital letters span **30 to 33 pixels** in height. Many office scanners default to 150 or 200 DPI, starving the recognizer of stroke detail on 8–10 pt fonts and footnotes. `--oversample 300` (or `400` for fine print and tables) upscales low-resolution raster pages prior to OCR without altering already high-resolution pages.
+
+### 2. Automatic Orientation & Deskew (`--rotate-pages`, `--deskew`)
+
+Even a 1.5°–3° page tilt degrades Tesseract's baseline detection and causes dropped words or scrambled columns. Combining `--rotate-pages` (with tuned confidence threshold `--rotate-pages-threshold`) and `--deskew` aligns text lines horizontally before segmentation.
+
+### 3. Local Adaptive Thresholding (`--tesseract-thresholding sauvola` / `adaptive-otsu`)
+
+Global Otsu binarization fails on documents with book-gutter shadows, yellowed paper, or smartphone lighting gradients. Tesseract 5 (bundled in Debian 12 and Ubuntu 24.04 / Linux Mint 22.3) supports local adaptive thresholding:
+
+- **`sauvola`**: Best for uneven lighting, shadows, coffee stains, and faded photocopies.
+- **`adaptive-otsu`**: Balanced default for mixed office scans.
+- **`otsu`**: Crisp, fast global threshold for clean high-contrast forms and tables.
+
+### 4. Artifact Cleaning Without Erasing Table Grids (`--clean`, `--clean-final`, `--unpaper-args`)
+
+- **`--clean`** runs `unpaper` on a temporary OCR image copy, removing speckles, punch holes, and bleed-through while leaving the visible PDF untouched.
+- **`--clean-final`** writes the cleaned image into the final PDF (useful for heavily speckled archival scans).
+- **Grid-Safe Tables (`--unpaper-args "--no-mask-scan --no-border-scan --no-wipe"`)**: Standard `unpaper` border detection can accidentally erase table edges and outer form cells. The *Structured Tables & Forms* preset passes explicit grid-preserving arguments.
+
+### 5. Multi-Language Ordering (`-l deu+eng`)
+
+Listing the primary document language first (`deu+eng`) biases Tesseract's dictionary and umlaut/ligature scoring toward German while seamlessly recognizing English technical terms.
+
+## Built-In Preset Matrix
+
+| Preset ID | Target Documents | Oversample | Thresholding | Cleaning | Text Strategy |
+| --- | --- | --- | --- | --- | --- |
+| `universal` | Mixed office scans | 300 DPI | `adaptive-otsu` | `--clean` | `default` |
+| `poor-scan` | Skewed, faded photocopies | 400 DPI | `sauvola` | `--clean --clean-final` | `force-ocr` |
+| `photo-capture` | Smartphone shots & shadows | 350 DPI | `sauvola` | `--clean` | `default` |
+| `tables-forms` | Spreadsheets, invoices, forms | 400 DPI | `otsu` | Grid-safe `--clean` | `default` |
+| `pdfa-archive` | ISO PDF/A-2 archival + `.txt` | 300 DPI | `auto` | `--clean` | `skip-text` |
+| `fast-batch` | Large multi-core folders | 300 DPI | `auto` | Off (fast) | `skip-text` |
+
+## Conflict Prevention Rules
+
+MintOCR Workbench enforces OCRmyPDF's flag invariants before execution:
+
+1. `--redo-ocr` cannot be combined with image-mutating options (`--deskew`, `--clean`, `--remove-background`).
+2. `--clean-final` requires `--clean` and the `unpaper` binary.
+3. `--tesseract-thresholding` is omitted automatically if an older OCRmyPDF (`< 14.0`) is detected on the host.

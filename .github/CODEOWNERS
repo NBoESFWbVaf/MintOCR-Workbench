@@ -1,0 +1,5 @@
+# Default repository maintainers (modeled on ocrmypdf/OCRmyPDF/.github/CODEOWNERS)
+* @maintainers
+/.github/ @maintainers
+/debian/ @maintainers
+/AGENTS.md @maintainers

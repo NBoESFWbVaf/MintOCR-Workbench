@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mintocr-workbench"
+version = "0.1.0"
+description = "Accuracy-focused GTK3-first (optional GTK4/libadwaita) Wayland/X11 GUI for OCRmyPDF"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+mintocr-workbench = "mintocr_workbench.main:main"
+
+[tool.setuptools.packages.find]
+include = ["mintocr_workbench*"]

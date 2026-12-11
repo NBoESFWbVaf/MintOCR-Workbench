@@ -1,0 +1,36 @@
+Source: mintocr-workbench
+Section: utils
+Priority: optional
+Maintainer: MintOCR Workbench Maintainers <maintainers@mintocr.invalid>
+Build-Depends:
+ debhelper-compat (= 13),
+ python3
+Standards-Version: 4.6.2
+Homepage: https://github.com/ocrmypdf/OCRmyPDF
+Rules-Requires-Root: no
+
+Package: mintocr-workbench
+Architecture: all
+Depends:
+ ${misc:Depends},
+ python3 (>= 3.10),
+ python3-gi,
+ python3-gi-cairo,
+ gir1.2-gtk-3.0,
+ ocrmypdf,
+ tesseract-ocr,
+ tesseract-ocr-deu,
+ tesseract-ocr-eng
+Recommends:
+ unpaper,
+ pngquant
+Suggests:
+ gir1.2-gtk-4.0,
+ gir1.2-adw-1,
+ jbig2
+Description: Accuracy-focused graphical workbench for OCRmyPDF
+ MintOCR Workbench provides a GTK3-first graphical interface (with an optional
+ GTK4/libadwaita frontend) for optimizing OCRmyPDF recognition accuracy across
+ skewed scans, uneven photos, structured tables, PDF/A archives, and batch
+ folders. Designed for Wayland and X11 on Linux Mint, Debian, and Ubuntu using
+ exclusively stable distribution packages.

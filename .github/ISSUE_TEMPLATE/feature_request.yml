@@ -1,0 +1,25 @@
+name: Feature Request
+description: Propose a new OCR optimization preset, usability enhancement, or Debian/Ubuntu improvement
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: Problem or Workflow Goal
+      description: What OCR accuracy or Linux desktop workflow problem does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Describe the minimal solution that keeps stable Debian/Ubuntu dependencies low.
+    validations:
+      required: true
+  - type: checkboxes
+    id: constraints
+    attributes:
+      label: Dependency & Compatibility Check
+      options:
+        - label: Requires only packages from stable Debian/Ubuntu repositories
+        - label: Compatible with both Wayland and X11 sessions

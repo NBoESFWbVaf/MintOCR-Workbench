@@ -1,0 +1,11 @@
+# Exclude AI Studio web-preview scaffolding from Git release archives (`git archive` / GitHub source tarballs)
+# without breaking AI Studio's live preview snapshot tracking.
+src/ export-ignore
+index.html export-ignore
+package.json export-ignore
+package-lock.json export-ignore
+bun.lock export-ignore
+tsconfig.json export-ignore
+vite.config.ts export-ignore
+metadata.json export-ignore
+.env.example export-ignore

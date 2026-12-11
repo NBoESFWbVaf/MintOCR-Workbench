@@ -1,0 +1,8 @@
+mintocr-workbench (0.1.0-1) unstable; urgency=medium
+
+  * Initial Semantic Versioning release (v0.1.0).
+  * Add toolkit-independent OCRmyPDF accuracy optimization core with six presets.
+  * Add Wayland/X11-compatible GTK3 primary frontend and optional GTK4/libadwaita frontend.
+  * Add turnkey install.sh script with stable APT dependencies (deu + eng).
+
+ -- MintOCR Workbench Maintainers <maintainers@mintocr.invalid>  Thu, 10 Dec 2026 12:00:00 +0000

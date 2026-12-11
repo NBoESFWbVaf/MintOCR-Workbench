@@ -1,0 +1,21 @@
+#!/usr/bin/make -f
+
+%:
+	dh $@
+
+override_dh_auto_test:
+	python3 -m unittest discover -s tests -v
+
+override_dh_auto_install:
+	install -d debian/mintocr-workbench/usr/lib/mintocr-workbench
+	install -d debian/mintocr-workbench/usr/bin
+	install -d debian/mintocr-workbench/usr/share/applications
+	install -d debian/mintocr-workbench/usr/share/icons/hicolor/scalable/apps
+	cp -r mintocr_workbench debian/mintocr-workbench/usr/lib/mintocr-workbench/
+	printf '#!/usr/bin/env bash\nset -euo pipefail\nexport PYTHONPATH="/usr/lib/mintocr-workbench$${PYTHONPATH:+:$$PYTHONPATH}"\nexec python3 -m mintocr_workbench "$$@"\n' \
+		> debian/mintocr-workbench/usr/bin/mintocr-workbench
+	chmod 0755 debian/mintocr-workbench/usr/bin/mintocr-workbench
+	install -m 0644 data/io.github.mintocr.Workbench.desktop \
+		debian/mintocr-workbench/usr/share/applications/io.github.mintocr.Workbench.desktop
+	install -m 0644 data/io.github.mintocr.Workbench.svg \
+		debian/mintocr-workbench/usr/share/icons/hicolor/scalable/apps/io.github.mintocr.Workbench.svg

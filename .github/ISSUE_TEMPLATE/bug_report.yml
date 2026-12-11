@@ -1,0 +1,49 @@
+name: Bug Report
+description: Report a bug in MintOCR Workbench (GTK3, GTK4/libadwaita, OCR pipeline, or packaging)
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting an issue. Please provide exact distribution and OCRmyPDF details so we can reproduce deterministically.
+  - type: textarea
+    id: description
+    attributes:
+      label: Problem Description
+      description: Clear summary of what happened and what you expected.
+    validations:
+      required: true
+  - type: input
+    id: distro
+    attributes:
+      label: Linux Distribution & Desktop Environment
+      placeholder: "e.g., Linux Mint 22.3 Cinnamon (Wayland / X11)"
+    validations:
+      required: true
+  - type: dropdown
+    id: toolkit
+    attributes:
+      label: GTK Toolkit Used
+      options:
+        - GTK3 (default)
+        - GTK4 / libadwaita (optional)
+        - CLI / install.sh
+    validations:
+      required: true
+  - type: textarea
+    id: system_check
+    attributes:
+      label: Output of `mintocr-workbench --check-system`
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Select preset ...
+        2. Add PDF ...
+        3. Click Run OCR Queue
+    validations:
+      required: true

@@ -1,0 +1,18 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=MintOCR Workbench
+GenericName=PDF OCR Optimizer
+Comment=Accuracy-focused graphical workbench for OCRmyPDF on Linux Mint, Debian, and Ubuntu
+Exec=mintocr-workbench %F
+Icon=io.github.mintocr.Workbench
+Terminal=false
+Categories=Office;Utility;Graphics;Scanning;
+MimeType=application/pdf;
+StartupNotify=true
+StartupWMClass=io.github.mintocr.Workbench
+Actions=LaunchGtk4;
+
+[Desktop Action LaunchGtk4]
+Name=Launch with GTK4 / libadwaita
+Exec=mintocr-workbench --toolkit gtk4 %F

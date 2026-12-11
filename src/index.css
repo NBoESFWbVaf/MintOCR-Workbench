@@ -1,1 +1,90 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  /* Mint-Y inspired neutral light palette (60% canvas / 30% surface / 10% sage-mint accent) */
+  --canvas: #f4f5f6;
+  --surface: #ffffff;
+  --surface-subtle: #eceeef;
+  --border-subtle: #dcdfe3;
+  --border-strong: #c6cbd1;
+  --ink: #23272b;
+  --ink-muted: #59626b;
+  --mint-accent: #558b42;
+  --mint-accent-hover: #477636;
+  --mint-accent-soft: #e6f0e2;
+  --mint-accent-ink: #2c5220;
+  --status-ok: #15803d;
+  --status-warn: #b45309;
+  --status-err: #b91c1c;
+
+  --font-display: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-body: "Public Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.dark {
+  /* Mint-Y-Dark inspired neutral charcoal palette with optical text compensation */
+  --canvas: #222528;
+  --surface: #2c3034;
+  --surface-subtle: #353a3f;
+  --border-subtle: #42484f;
+  --border-strong: #555d66;
+  --ink: #eceff2;
+  --ink-muted: #a3adb7;
+  --mint-accent: #6da958;
+  --mint-accent-hover: #7eb969;
+  --mint-accent-soft: #2e3d2b;
+  --mint-accent-ink: #b8e0ab;
+  --status-ok: #4ade80;
+  --status-warn: #fbbf24;
+  --status-err: #f87171;
+}
+
+html {
+  font-family: var(--font-body);
+  color-scheme: light;
+}
+
+html.dark {
+  color-scheme: dark;
+  letter-spacing: 0.008em;
+}
+
+h1, h2, h3, h4 {
+  font-family: var(--font-display);
+  text-wrap: balance;
+}
+
+code, pre, .font-mono {
+  font-family: var(--font-mono);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--ink-muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

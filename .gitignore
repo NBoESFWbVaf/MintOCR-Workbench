@@ -1,8 +1,45 @@
+# Node / Vite build & dependency caches (keep web preview sources tracked so AI Studio preview stays intact)
 node_modules/
 build/
 dist/
 coverage/
-.DS_Store
-*.log
 .env*
 !.env.example
+
+# Python bytecode, virtual environments, and test/lint caches
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.venv/
+venv/
+
+# Debian packaging build artifacts
+debian/.debhelper/
+debian/files
+debian/debhelper-build-stamp
+debian/mintocr-workbench/
+debian/*.substvars
+debian/*.debhelper.log
+*.deb
+*.dsc
+*.changes
+*.buildinfo
+*.tar.xz
+*.tar.gz
+
+# OS, editor, and runtime log files
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+.vscode/
+.idea/
+*.log
