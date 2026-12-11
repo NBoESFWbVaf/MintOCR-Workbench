@@ -27,6 +27,7 @@ export function LinuxPackageView({
   const [activeCategory, setActiveCategory] = useState<'All' | RepositoryCategory>('All');
   const [selectedPath, setSelectedPath] = useState<string>('install.sh');
   const [includeGtk4, setIncludeGtk4] = useState<boolean>(false);
+  const [includeTessdataBest, setIncludeTessdataBest] = useState<boolean>(true);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const filteredFiles = useMemo(
@@ -49,6 +50,9 @@ export function LinuxPackageView({
 
   const installCommand = useMemo(() => {
     const parts = ['./install.sh'];
+    if (includeTessdataBest) {
+      parts.push('--with-tessdata-best');
+    }
     if (includeGtk4) {
       parts.push('--with-gtk4');
     }
@@ -57,7 +61,7 @@ export function LinuxPackageView({
       parts.push(`--langs "${langString}"`);
     }
     return parts.join(' ');
-  }, [includeGtk4, effectiveLangs]);
+  }, [includeGtk4, includeTessdataBest, effectiveLangs]);
 
   const aptCommand = useMemo(() => {
     const packages = [
@@ -77,7 +81,7 @@ export function LinuxPackageView({
   }, [includeGtk4, effectiveLangs]);
 
   const conventionalCommitMessage =
-    'feat: initialize MintOCR Workbench v0.1.0 with GTK3-first Wayland UI, optional GTK4/libadwaita, install.sh, and CI';
+    'feat(ocr): add user-space tessdata_best support via TESSDATA_PREFIX (v0.2.0)';
 
   const copyText = async (id: string, value: string) => {
     try {
@@ -122,7 +126,7 @@ export function LinuxPackageView({
           className="inline-flex items-center gap-2 rounded-md bg-[var(--mint-accent)] px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-[var(--mint-accent-hover)] disabled:opacity-60 whitespace-nowrap shrink-0"
         >
           <Download className="h-3.5 w-3.5" />
-          {exportingArchive ? 'Building Archive...' : 'Download .tar.gz (v0.1.0)'}
+          {exportingArchive ? 'Building Archive...' : 'Download .tar.gz (v0.2.0)'}
         </button>
       </div>
 
@@ -135,15 +139,28 @@ export function LinuxPackageView({
                 Turnkey Installer &amp; Minimal Stable APT Dependencies
               </h2>
             </div>
-            <label className="flex items-center gap-2 text-xs text-[var(--ink)] cursor-pointer">
-              <input
-                type="checkbox"
-                checked={includeGtk4}
-                onChange={(e) => setIncludeGtk4(e.target.checked)}
-                className="accent-[var(--mint-accent)]"
-              />
-              Include optional GTK4 / libadwaita (`--with-gtk4`)
-            </label>
+            <div className="flex flex-wrap items-center gap-4">
+              <label className="flex items-center gap-2 text-xs text-[var(--ink)] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={includeTessdataBest}
+                  onChange={(e) => setIncludeTessdataBest(e.target.checked)}
+                  className="accent-[var(--mint-accent)]"
+                />
+                <span>
+                  Download <code className="font-mono text-[11px]">tessdata_best</code>
+                </span>
+              </label>
+              <label className="flex items-center gap-2 text-xs text-[var(--ink)] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={includeGtk4}
+                  onChange={(e) => setIncludeGtk4(e.target.checked)}
+                  className="accent-[var(--mint-accent)]"
+                />
+                <span>Include GTK4 (`--with-gtk4`)</span>
+              </label>
+            </div>
           </div>
 
           <div className="space-y-3">

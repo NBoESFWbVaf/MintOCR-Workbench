@@ -12,7 +12,11 @@ import sys
 from typing import Sequence
 
 from mintocr_workbench import APP_NAME, __version__
-from mintocr_workbench.core import get_builtin_presets, probe_system_capabilities
+from mintocr_workbench.core import (
+    download_tessdata_best,
+    get_builtin_presets,
+    probe_system_capabilities,
+)
 
 
 def build_argument_parser() -> argparse.ArgumentParser:
@@ -35,12 +39,21 @@ def build_argument_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--check-system",
         action="store_true",
-        help="Print detected OCRmyPDF, Tesseract, unpaper, and Wayland/X11 status.",
+        help="Print detected OCRmyPDF, Tesseract, tessdata_best, and Wayland/X11 status.",
     )
     parser.add_argument(
         "--list-presets",
         action="store_true",
         help="List built-in OCR accuracy optimization presets and exit.",
+    )
+    parser.add_argument(
+        "--download-tessdata-best",
+        nargs="*",
+        metavar="LANG",
+        help=(
+            "Download high-accuracy tessdata_best models into user space "
+            "(defaults to: deu eng) and exit."
+        ),
     )
     return parser
 
@@ -50,15 +63,28 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = build_argument_parser()
     args, remaining_args = parser.parse_known_args(argv)
 
+    if args.download_tessdata_best is not None:
+        languages = args.download_tessdata_best or ["deu", "eng"]
+        try:
+            download_tessdata_best(languages, on_progress=print)
+        except (RuntimeError, ValueError) as error:
+            print(f"Error: {error}", file=sys.stderr)
+            return 1
+        return 0
+
     if args.check_system:
         caps = probe_system_capabilities()
         print(f"{APP_NAME} v{__version__}")
-        print(f"Session:   {caps.session_type}")
-        print(f"OCRmyPDF:  {caps.version_label} ({caps.ocrmypdf_path or 'missing'})")
-        print(f"Tesseract: {caps.tesseract_path or 'missing'}")
-        print(f"Languages: {', '.join(caps.installed_languages) or 'none detected'}")
-        print(f"unpaper:   {'available' if caps.has_unpaper else 'missing (recommended)'}")
-        print(f"pngquant:  {'available' if caps.has_pngquant else 'optional'}")
+        print(f"Session:       {caps.session_type}")
+        print(f"OCRmyPDF:      {caps.version_label} ({caps.ocrmypdf_path or 'missing'})")
+        print(f"Tesseract:     {caps.tesseract_path or 'missing'}")
+        print(f"Languages:     {', '.join(caps.installed_languages) or 'none detected'}")
+        print(
+            f"tessdata_best: {', '.join(caps.best_languages) or 'not downloaded'} "
+            f"({caps.tessdata_best_dir})"
+        )
+        print(f"unpaper:       {'available' if caps.has_unpaper else 'missing (recommended)'}")
+        print(f"pngquant:      {'available' if caps.has_pngquant else 'optional'}")
         return 0 if caps.ocrmypdf_path else 1
 
     if args.list_presets:

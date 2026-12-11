@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# MintOCR Workbench v0.1.0 turnkey installer for Linux Mint, Debian, and Ubuntu.
+# MintOCR Workbench v0.2.0 turnkey installer for Linux Mint, Debian, and Ubuntu.
 # Installs strictly stable APT packages (GTK3-first, optional GTK4/libadwaita)
 # and registers the Wayland/X11 Freedesktop desktop launcher.
 
@@ -9,6 +9,7 @@ APP_NAME="mintocr-workbench"
 APP_ID="io.github.mintocr.Workbench"
 PREFIX="/usr/local"
 WITH_GTK4=0
+WITH_TESSDATA_BEST=0
 SKIP_APT=0
 UNINSTALL=0
 OCR_LANGS=("deu" "eng")
@@ -21,12 +22,13 @@ Usage: ./install.sh [OPTIONS]
 Install MintOCR Workbench and all required stable Debian/Ubuntu APT dependencies.
 
 Options:
-  --with-gtk4         Also install optional GTK4 / libadwaita packages
-  --langs "deu eng"   Space-separated Tesseract language packs (default: "deu eng")
-  --prefix DIR        Installation prefix (default: /usr/local)
-  --skip-apt          Skip APT package installation (application files only)
-  --uninstall         Remove installed MintOCR Workbench files
-  -h, --help          Show this help message and exit
+  --with-gtk4           Also install optional GTK4 / libadwaita packages
+  --with-tessdata-best  Download official floating-point tessdata_best models into user space
+  --langs "deu eng"     Space-separated Tesseract language packs (default: "deu eng")
+  --prefix DIR          Installation prefix (default: /usr/local)
+  --skip-apt            Skip APT package installation (application files only)
+  --uninstall           Remove installed MintOCR Workbench files
+  -h, --help            Show this help message and exit
 EOF
 }
 
@@ -34,6 +36,10 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --with-gtk4)
       WITH_GTK4=1
+      shift
+      ;;
+    --with-tessdata-best)
+      WITH_TESSDATA_BEST=1
       shift
       ;;
     --langs)
@@ -148,6 +154,19 @@ if command -v gtk-update-icon-cache >/dev/null 2>&1; then
   ${SUDO} gtk-update-icon-cache -q -t -f "${PREFIX}/share/icons/hicolor" >/dev/null 2>&1 || true
 fi
 
+if [[ "${WITH_TESSDATA_BEST}" -eq 1 ]]; then
+  echo "Downloading high-accuracy tessdata_best models (${OCR_LANGS[*]}) into user space..."
+  if [[ -n "${SUDO_USER:-}" && "${SUDO_USER}" != "root" ]]; then
+    sudo -u "${SUDO_USER}" "${INSTALL_BIN}" --download-tessdata-best "${OCR_LANGS[@]}"
+  else
+    "${INSTALL_BIN}" --download-tessdata-best "${OCR_LANGS[@]}"
+  fi
+fi
+
 echo "Installation complete. Verifying detected environment:"
-"${INSTALL_BIN}" --check-system || true
+if [[ -n "${SUDO_USER:-}" && "${SUDO_USER}" != "root" ]]; then
+  sudo -u "${SUDO_USER}" "${INSTALL_BIN}" --check-system || true
+else
+  "${INSTALL_BIN}" --check-system || true
+fi
 echo "Launch with: ${APP_NAME} (GTK3 default) or ${APP_NAME} --toolkit gtk4 (optional)"

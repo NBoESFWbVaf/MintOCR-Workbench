@@ -173,6 +173,7 @@ export default function App() {
     setConfig({
       ...preset.config,
       languages: [...preset.config.languages],
+      useTessdataBest: config.useTessdataBest,
       targetDistro: config.targetDistro,
     });
   };
@@ -296,8 +297,12 @@ export default function App() {
 
     for (const doc of queue) {
       if (cancelRunRef.current) break;
-      const docPreset =
+      const baseDocPreset =
         allPresets.find((p) => p.id === doc.assignedPresetId)?.config ?? config;
+      const docPreset: OcrPipelineConfig = {
+        ...baseDocPreset,
+        useTessdataBest: config.useTessdataBest,
+      };
       const docCommand = formatOcrmypdfCommand(doc.filename, docPreset);
 
       setSelectedDocId(doc.id);
@@ -376,17 +381,17 @@ export default function App() {
           content: file.content,
           executable: file.executable,
         })),
-        'mintocr-workbench-0.1.0',
+        'mintocr-workbench-0.2.0',
       );
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = 'mintocr-workbench-0.1.0.tar.gz';
+      link.download = 'mintocr-workbench-0.2.0.tar.gz';
       document.body.appendChild(link);
       link.click();
       link.remove();
       URL.revokeObjectURL(url);
-      showToast('Exported mintocr-workbench-0.1.0.tar.gz (ready for Linux Mint / Debian).');
+      showToast('Exported mintocr-workbench-0.2.0.tar.gz (ready for Linux Mint / Debian).');
     } finally {
       setExportingArchive(false);
     }
@@ -425,7 +430,7 @@ export default function App() {
             </span>
           </div>
           <p className="mt-1.5 text-xs text-[var(--ink-muted)] font-mono tabular-nums">
-            v0.1.0 · GTK3-first · Wayland/X11
+            v0.2.0 · GTK3-first · Wayland/X11
           </p>
         </div>
 
@@ -1065,6 +1070,19 @@ export default function App() {
                           );
                         })}
                       </div>
+                      <label className="mt-2.5 flex items-center gap-2 text-xs text-[var(--ink)] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={config.useTessdataBest}
+                          onChange={(e) => updateConfig({ useTessdataBest: e.target.checked })}
+                          className="accent-[var(--mint-accent)]"
+                        />
+                        <span>
+                          Use floating-point{' '}
+                          <code className="font-mono text-[11px]">tessdata_best</code> via{' '}
+                          <code className="font-mono text-[11px]">TESSDATA_PREFIX</code>
+                        </span>
+                      </label>
                     </div>
                   </div>
 
@@ -1335,7 +1353,7 @@ export default function App() {
           <div className="flex items-center gap-2">
             <Terminal className="h-3.5 w-3.5 text-[var(--mint-accent)]" />
             <span>
-              MintOCR Workbench v0.1.0 · MIT License · Stable Debian / Ubuntu / Linux Mint 22.3
+              MintOCR Workbench v0.2.0 · MIT License · Stable Debian / Ubuntu / Linux Mint 22.3
             </span>
           </div>
           <div className="flex items-center gap-4">

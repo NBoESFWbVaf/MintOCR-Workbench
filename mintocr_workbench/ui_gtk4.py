@@ -14,6 +14,7 @@ Wayland & Theme Guarantees:
 
 from __future__ import annotations
 
+from dataclasses import replace
 import threading
 from pathlib import Path
 from typing import Optional
@@ -29,6 +30,7 @@ from mintocr_workbench import APP_ID, APP_NAME, __version__
 from mintocr_workbench.core import (
     OcrPipelineConfig,
     build_ocrmypdf_command,
+    download_tessdata_best,
     format_command_preview,
     get_builtin_presets,
     probe_system_capabilities,
@@ -92,6 +94,20 @@ class MintOcrGtk4Window(Adw.ApplicationWindow):
         self.preset_summary_label = Gtk.Label(xalign=0.0, wrap=True)
         content_box.append(self.preset_summary_label)
 
+        tessdata_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.tessdata_best_check = Gtk.CheckButton(
+            label="Use high-accuracy tessdata_best models (TESSDATA_PREFIX)"
+        )
+        self.tessdata_best_check.set_active(bool(self.capabilities.best_languages))
+        self.tessdata_best_check.set_hexpand(True)
+        self.tessdata_best_check.connect("toggled", self._on_tessdata_best_toggled)
+        tessdata_row.append(self.tessdata_best_check)
+
+        self.download_best_button = Gtk.Button(label="Download tessdata_best")
+        self.download_best_button.connect("clicked", self._on_download_best_clicked)
+        tessdata_row.append(self.download_best_button)
+        content_box.append(tessdata_row)
+
         self.queue_listbox = Gtk.ListBox()
         self.queue_listbox.add_css_class("boxed-list")
         drop_target = Gtk.DropTarget.new(Gio.File, Gdk.DragAction.COPY)
@@ -118,7 +134,10 @@ class MintOcrGtk4Window(Adw.ApplicationWindow):
 
     def _apply_preset(self, preset_id: str) -> None:
         preset = self.presets[preset_id]
-        self.config = preset.config
+        self.config = replace(
+            preset.config,
+            use_tessdata_best=self.tessdata_best_check.get_active(),
+        )
         self.preset_summary_label.set_label(preset.summary)
         self._refresh_command_preview()
 
@@ -126,7 +145,51 @@ class MintOcrGtk4Window(Adw.ApplicationWindow):
         sample_in = self.queue_paths[0] if self.queue_paths else Path("input.pdf")
         sample_out = resolve_output_path(sample_in)
         command = build_ocrmypdf_command(sample_in, sample_out, self.config, self.capabilities)
-        self.command_entry.set_text(format_command_preview(command))
+        tessdata_prefix = (
+            self.capabilities.tessdata_best_dir if self.config.use_tessdata_best else None
+        )
+        self.command_entry.set_text(
+            format_command_preview(command, tessdata_prefix=tessdata_prefix)
+        )
+
+    def _on_tessdata_best_toggled(self, _check: Gtk.CheckButton) -> None:
+        self.config = replace(
+            self.config,
+            use_tessdata_best=self.tessdata_best_check.get_active(),
+        )
+        self._refresh_command_preview()
+
+    def _on_download_best_clicked(self, _button: Gtk.Button) -> None:
+        languages = self.config.languages or ["deu", "eng"]
+        self.download_best_button.set_sensitive(False)
+        self.status_label.set_label(f"Downloading tessdata_best ({'+'.join(languages)})...")
+
+        def worker() -> None:
+            succeeded = False
+            error_message = ""
+            try:
+                download_tessdata_best(
+                    languages,
+                    on_progress=lambda msg: GLib.idle_add(self.status_label.set_label, msg),
+                )
+                succeeded = True
+            except (RuntimeError, ValueError) as error:
+                error_message = str(error)
+            GLib.idle_add(self._on_download_best_finished, succeeded, error_message)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_download_best_finished(self, succeeded: bool, error_message: str) -> None:
+        self.download_best_button.set_sensitive(True)
+        self.capabilities = probe_system_capabilities()
+        if succeeded:
+            self.tessdata_best_check.set_active(True)
+            self.status_label.set_label(
+                f"tessdata_best installed in {self.capabilities.tessdata_best_dir}"
+            )
+        else:
+            self.status_label.set_label(f"Download failed: {error_message}")
+        self._refresh_command_preview()
 
     def _on_preset_selected(self, dropdown: Gtk.DropDown, _param: object) -> None:
         index = dropdown.get_selected()

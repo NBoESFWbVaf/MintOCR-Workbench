@@ -37,6 +37,20 @@ This adds `gir1.2-gtk-4.0` and `gir1.2-adw-1` from stable repositories without c
 mintocr-workbench --toolkit gtk4
 ```
 
+### Enabling High-Accuracy `tessdata_best` Models (User Space)
+
+Debian and Ubuntu ship quantized `tessdata_fast` models by default. To download the official floating-point `tessdata_best` LSTM models into your user directory (`~/.local/share/mintocr-workbench/tessdata_best`) without modifying system APT files:
+
+```bash
+./install.sh --with-tessdata-best
+```
+
+You can also download or add languages at any time after installation via the **Download tessdata_best** button in the GUI or from the terminal:
+
+```bash
+mintocr-workbench --download-tessdata-best deu eng
+```
+
 ### Customizing OCR Languages
 
 Pass space-separated ISO 639-2/T Tesseract language codes:
@@ -53,7 +67,7 @@ To build and install a native system package managed by `dpkg`/`apt`:
 sudo apt-get update
 sudo apt-get install -y debhelper dpkg-dev
 ./scripts/build-deb.sh
-sudo apt-get install -y ../mintocr-workbench_0.1.0-1_all.deb
+sudo apt-get install -y ../mintocr-workbench_0.2.0-1_all.deb
 ```
 
 ## 3. Verifying Your Installation
@@ -66,6 +80,7 @@ Expected output on Linux Mint 22.3 (Ubuntu 24.04 Noble base):
 
 - `OCRmyPDF: 15.2.0 (/usr/bin/ocrmypdf)`
 - `Languages: deu, eng, osd`
+- `tessdata_best: deu, eng (~/.local/share/mintocr-workbench/tessdata_best)` (when installed)
 - `unpaper: available`
 - `Session: wayland` or `x11`
 

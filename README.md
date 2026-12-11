@@ -1,6 +1,6 @@
 # MintOCR Workbench
 
-**Version:** `0.1.0` (Semantic Versioning 2.0.0)  
+**Version:** `0.2.0` (Semantic Versioning 2.0.0)  
 **Primary Test System:** Linux Mint 22.3 (Cinnamon)  
 **Supported Distributions:** Debian 12 (Bookworm), Debian 13 (Trixie), Ubuntu 22.04/24.04 LTS, Linux Mint 22.x  
 **Display Servers:** Native **Wayland** and **X11**
@@ -10,6 +10,7 @@ MintOCR Workbench is an accuracy-focused graphical application for [OCRmyPDF](ht
 ## Key Capabilities
 
 - **Accuracy-Maximized OCR Pipelines:** Six curated presets (*Universal Adaptive*, *Poor Scans & Skewed Photocopies*, *Smartphone Photos & Uneven Shadows*, *Structured Tables & Forms*, *PDF/A Long-Term Archive*, *High-Throughput Batch Folders*) tuning oversampling DPI, deskew, rotation, grid-safe `unpaper` cleaning, and Tesseract 5 local adaptive binarization (`sauvola`, `adaptive-otsu`, `otsu`).
+- **Floating-Point `tessdata_best` Models (User Space):** Optional download and activation of official Tesseract floating-point LSTM models in `~/.local/share/mintocr-workbench/tessdata_best` via `TESSDATA_PREFIX`, automatically symlinking `osd.traineddata` and system configs without ever modifying `/usr/share/tesseract-ocr`.
 - **Active Desktop Theme Synchronization:** Automatically inherits the user's active Light or Dark desktop theme via `Gtk.Settings` (GTK3) and `Adw.StyleManager` (GTK4/libadwaita) without hardcoded color overrides.
 - **Native Wayland & X11 Compatibility:** Uses XDG Desktop Portal file dialogs (`Gtk.FileChooserNative`), native GTK clipboard and drag-and-drop, and matching Freedesktop Application ID (`io.github.mintocr.Workbench`) with zero X11-only API calls.
 - **Minimal Stable Dependencies:** Core GTK3 installation requires only `python3`, `python3-gi`, `python3-gi-cairo`, `gir1.2-gtk-3.0`, `ocrmypdf`, `tesseract-ocr`, `tesseract-ocr-deu`, `tesseract-ocr-eng`, and recommended `unpaper`.
@@ -31,6 +32,9 @@ chmod +x install.sh
 ### Optional Installer Flags
 
 ```bash
+# Install with high-accuracy floating-point tessdata_best models (deu + eng)
+./install.sh --with-tessdata-best
+
 # Install with optional GTK4 / libadwaita frontend support
 ./install.sh --with-gtk4
 
@@ -50,7 +54,10 @@ mintocr-workbench
 # Launch optional GTK4 / libadwaita interface
 mintocr-workbench --toolkit gtk4
 
-# Inspect host binaries, languages, and Wayland/X11 session
+# Download or refresh floating-point tessdata_best models in user space
+mintocr-workbench --download-tessdata-best deu eng
+
+# Inspect host binaries, languages, tessdata_best models, and Wayland/X11 session
 mintocr-workbench --check-system
 ```
 

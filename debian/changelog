@@ -1,3 +1,12 @@
+mintocr-workbench (0.2.0-1) unstable; urgency=medium
+
+  * Add user-space high-accuracy tessdata_best model support via TESSDATA_PREFIX.
+  * Preserve system osd.traineddata, configs, and fallback languages via automatic symlinks.
+  * Add --download-tessdata-best CLI command, GTK3/GTK4 UI controls, and install.sh --with-tessdata-best.
+  * Fix PyGI Gdk 3.0/4.0 namespace collision on systems with both GTK3 and GTK4 installed.
+
+ -- MintOCR Workbench Maintainers <maintainers@mintocr.invalid>  Fri, 11 Dec 2026 05:15:00 +0000
+
 mintocr-workbench (0.1.0-1) unstable; urgency=medium
 
   * Initial Semantic Versioning release (v0.1.0).

@@ -28,6 +28,7 @@ from mintocr_workbench import APP_ID, APP_NAME, __version__
 from mintocr_workbench.core import (
     OcrPipelineConfig,
     build_ocrmypdf_command,
+    download_tessdata_best,
     format_command_preview,
     get_builtin_presets,
     probe_system_capabilities,
@@ -223,6 +224,19 @@ class MintOcrGtk3Window(Gtk.ApplicationWindow):
             toggle.connect("toggled", self._on_control_changed)
             controls_box.pack_start(toggle, False, False, 0)
 
+        tessdata_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.tessdata_best_check = Gtk.CheckButton.new_with_label(
+            "Use high-accuracy tessdata_best models (TESSDATA_PREFIX)"
+        )
+        self.tessdata_best_check.set_active(bool(self.capabilities.best_languages))
+        self.tessdata_best_check.connect("toggled", self._on_control_changed)
+        tessdata_row.pack_start(self.tessdata_best_check, True, True, 0)
+
+        self.download_best_button = Gtk.Button.new_with_label("Download tessdata_best")
+        self.download_best_button.connect("clicked", self._on_download_best_clicked)
+        tessdata_row.pack_end(self.download_best_button, False, False, 0)
+        controls_box.pack_start(tessdata_row, False, False, 0)
+
         self.validation_label = Gtk.Label()
         self.validation_label.set_xalign(0.0)
         self.validation_label.set_line_wrap(True)
@@ -292,6 +306,7 @@ class MintOcrGtk3Window(Gtk.ApplicationWindow):
         self.config = OcrPipelineConfig(
             preset_id=preset_id,
             languages=raw_langs,
+            use_tessdata_best=self.tessdata_best_check.get_active(),
             oversample_dpi=int(self.oversample_spin.get_value()),
             deskew=self.deskew_check.get_active(),
             rotate_pages=self.rotate_check.get_active(),
@@ -321,7 +336,12 @@ class MintOcrGtk3Window(Gtk.ApplicationWindow):
         sample_in = self.queue_paths[0] if self.queue_paths else Path("input.pdf")
         sample_out = resolve_output_path(sample_in, self.output_directory)
         command = build_ocrmypdf_command(sample_in, sample_out, self.config, self.capabilities)
-        self.command_entry.set_text(format_command_preview(command))
+        tessdata_prefix = (
+            self.capabilities.tessdata_best_dir if self.config.use_tessdata_best else None
+        )
+        self.command_entry.set_text(
+            format_command_preview(command, tessdata_prefix=tessdata_prefix)
+        )
 
     def _on_preset_changed(self, combo: Gtk.ComboBoxText) -> None:
         preset_id = combo.get_active_id()
@@ -410,6 +430,35 @@ class MintOcrGtk3Window(Gtk.ApplicationWindow):
         clipboard = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
         clipboard.set_text(self.command_entry.get_text(), -1)
         self._append_log("Copied OCRmyPDF command to clipboard.")
+
+    def _on_download_best_clicked(self, _button: Gtk.Button) -> None:
+        languages = self.config.languages or ["deu", "eng"]
+        self.download_best_button.set_sensitive(False)
+        self._append_log(f"Starting tessdata_best download for: {'+'.join(languages)}")
+
+        def worker() -> None:
+            succeeded = False
+            try:
+                download_tessdata_best(
+                    languages,
+                    on_progress=lambda msg: GLib.idle_add(self._append_log, msg),
+                )
+                succeeded = True
+            except (RuntimeError, ValueError) as error:
+                GLib.idle_add(self._append_log, f"[ERROR] {error}")
+            GLib.idle_add(self._on_download_best_finished, succeeded)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_download_best_finished(self, succeeded: bool) -> None:
+        self.download_best_button.set_sensitive(True)
+        self.capabilities = probe_system_capabilities()
+        if succeeded:
+            self.tessdata_best_check.set_active(True)
+            self._append_log(
+                f"tessdata_best ready in {self.capabilities.tessdata_best_dir}"
+            )
+        self._sync_config_from_widgets()
 
     def _append_log(self, message: str) -> None:
         end_iter = self.log_buffer.get_end_iter()

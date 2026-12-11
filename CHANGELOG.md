@@ -5,6 +5,20 @@ All notable changes to **MintOCR Workbench** are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project strictly adheres to [Semantic Versioning 2.0.0](https://semver.org/).
 
+## [0.2.0] - 2026-12-11
+
+### Added
+
+- User-space **`tessdata_best`** floating-point LSTM model integration (`~/.local/share/mintocr-workbench/tessdata_best`) invoked exclusively via `TESSDATA_PREFIX` without modifying `/usr/share/tesseract-ocr`.
+- Automatic symlink synchronization for `osd.traineddata`, `configs/`, `tessconfigs/`, and non-overridden system `.traineddata` files so `--rotate-pages` and fallback languages always work alongside `tessdata_best`.
+- CLI sub-command `mintocr-workbench --download-tessdata-best [LANG ...]` (defaulting to `deu eng`) using only the Python standard library (`urllib.request`) with strict language-code validation and atomic file writes.
+- GTK3 and GTK4/libadwaita toggles and one-click background download buttons for `tessdata_best`, plus live `TESSDATA_PREFIX=...` CLI preview and validation warning (`TESSDATA_BEST_MISSING`).
+- Turnkey installer option `./install.sh --with-tessdata-best` that downloads models into the invoking desktop user's home directory even when executed under `sudo`.
+
+### Fixed
+
+- Explicitly pinned `gi.require_version("Gdk", "3.0")` in `ui_gtk3.py` and `Adw 1` / `Gdk 4.0` / `Gtk 4.0` in `ui_gtk4.py` to prevent `gi.RepositoryError` namespace collisions on Linux Mint / Debian / Ubuntu hosts with both GTK3 and GTK4 installed.
+
 ## [0.1.0] - 2026-12-10
 
 ### Added

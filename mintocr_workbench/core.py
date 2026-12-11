@@ -1,8 +1,9 @@
-"""Toolkit-independent OCRmyPDF optimization core, validation, and job runner.
+"""Toolkit-independent OCRmyPDF optimization core, tessdata_best manager, and runner.
 
 All GUI frontends (GTK3 primary and optional GTK4/libadwaita) delegate directly
-to this module so OCR tuning, conflict detection, and subprocess execution stay
-deterministic and independently testable using only the Python standard library.
+to this module so OCR tuning, conflict detection, tessdata_best management, and
+subprocess execution stay deterministic and testable using only the Python
+standard library.
 """
 
 from __future__ import annotations
@@ -13,14 +14,150 @@ import shlex
 import shutil
 import subprocess
 import threading
+import urllib.error
+import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Callable, Optional, Sequence
+
+TESSDATA_BEST_BASE_URL = (
+    "https://raw.githubusercontent.com/tesseract-ocr/tessdata_best/main"
+)
+VALID_LANG_CODE_RE = re.compile(r"^[a-z0-9_]{2,16}$")
+SYSTEM_TESSDATA_CANDIDATES = (
+    Path("/usr/share/tesseract-ocr/5/tessdata"),
+    Path("/usr/share/tesseract-ocr/4.00/tessdata"),
+    Path("/usr/share/tessdata"),
+)
+
+
+def get_tessdata_best_dir() -> Path:
+    """Return user-space directory for downloaded tessdata_best models."""
+    xdg_data_home = os.environ.get("XDG_DATA_HOME")
+    base = Path(xdg_data_home) if xdg_data_home else Path.home() / ".local" / "share"
+    return base / "mintocr-workbench" / "tessdata_best"
+
+
+def find_system_tessdata_dir() -> Optional[Path]:
+    """Locate the host system's APT-managed Tesseract tessdata directory."""
+    for candidate in SYSTEM_TESSDATA_CANDIDATES:
+        if candidate.is_dir():
+            return candidate
+    return None
+
+
+def list_installed_best_languages(best_dir: Optional[Path] = None) -> tuple[str, ...]:
+    """Return sorted language codes backed by real (non-symlink) tessdata_best files."""
+    directory = best_dir if best_dir is not None else get_tessdata_best_dir()
+    if not directory.is_dir():
+        return ()
+
+    languages: list[str] = []
+    for entry in directory.iterdir():
+        if (
+            entry.name.endswith(".traineddata")
+            and entry.is_file()
+            and not entry.is_symlink()
+        ):
+            code = entry.stem
+            if code != "osd":
+                languages.append(code)
+    return tuple(sorted(set(languages)))
+
+
+def sync_system_tessdata_symlinks(
+    best_dir: Path,
+    system_dir: Optional[Path] = None,
+) -> None:
+    """Symlink osd.traineddata, configs, and non-overridden system languages into best_dir.
+
+    Tesseract searches only TESSDATA_PREFIX when set. Symlinking system helper
+    files ensures `--rotate-pages` (osd.traineddata) and fallback languages keep
+    working seamlessly without ever modifying `/usr/share/tesseract-ocr`.
+    """
+    best_dir.mkdir(parents=True, exist_ok=True)
+    source_dir = system_dir if system_dir is not None else find_system_tessdata_dir()
+    if source_dir is None or not source_dir.is_dir():
+        return
+
+    for entry in source_dir.iterdir():
+        target = best_dir / entry.name
+        if target.exists() or target.is_symlink():
+            # Never overwrite a real downloaded tessdata_best model or existing link.
+            continue
+        if entry.name in {"osd.traineddata", "configs", "tessconfigs"} or entry.name.endswith(
+            ".traineddata"
+        ):
+            try:
+                target.symlink_to(entry)
+            except OSError:
+                continue
+
+
+def validate_language_code(lang_code: str) -> str:
+    """Validate a Tesseract language code before using it in URLs or file paths."""
+    cleaned = lang_code.strip()
+    if not VALID_LANG_CODE_RE.match(cleaned):
+        raise ValueError(f"Invalid Tesseract language code: {lang_code!r}")
+    return cleaned
+
+
+def download_tessdata_best(
+    languages: Sequence[str],
+    target_dir: Optional[Path] = None,
+    system_dir: Optional[Path] = None,
+    on_progress: Optional[Callable[[str], None]] = None,
+    timeout_seconds: int = 60,
+) -> list[Path]:
+    """Download official tessdata_best `.traineddata` models atomically into user space."""
+    destination = target_dir if target_dir is not None else get_tessdata_best_dir()
+    destination.mkdir(parents=True, exist_ok=True)
+    downloaded_paths: list[Path] = []
+
+    for raw_code in languages:
+        code = validate_language_code(raw_code)
+        filename = f"{code}.traineddata"
+        url = f"{TESSDATA_BEST_BASE_URL}/{filename}"
+        final_path = destination / filename
+        temp_path = destination / f".{filename}.tmp"
+
+        if on_progress:
+            on_progress(f"Downloading tessdata_best/{filename}...")
+
+        request = urllib.request.Request(
+            url,
+            headers={"User-Agent": "MintOCR-Workbench/0.2.0"},
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=timeout_seconds) as response:
+                data = response.read()
+        except (urllib.error.URLError, OSError) as error:
+            if temp_path.exists():
+                temp_path.unlink(missing_ok=True)
+            raise RuntimeError(f"Failed to download {url}: {error}") from error
+
+        # Genuine tessdata_best models are multi-megabyte LSTM files; reject tiny HTML errors.
+        if len(data) < 64_000:
+            raise RuntimeError(
+                f"Downloaded payload for {filename} is unexpectedly small ({len(data)} bytes)."
+            )
+
+        temp_path.write_bytes(data)
+        if final_path.is_symlink():
+            final_path.unlink()
+        temp_path.replace(final_path)
+        downloaded_paths.append(final_path)
+        if on_progress:
+            size_mb = len(data) / (1024 * 1024)
+            on_progress(f"Installed tessdata_best/{filename} ({size_mb:.1f} MB).")
+
+    sync_system_tessdata_symlinks(destination, system_dir=system_dir)
+    return downloaded_paths
 
 
 @dataclass(frozen=True)
 class SystemCapabilities:
-    """Detected host binaries and display session capabilities."""
+    """Detected host binaries, tessdata_best models, and display session capabilities."""
 
     ocrmypdf_path: Optional[str]
     ocrmypdf_version: Optional[tuple[int, int, int]]
@@ -31,6 +168,8 @@ class SystemCapabilities:
     has_jbig2: bool
     session_type: str
     cpu_count: int
+    tessdata_best_dir: Path = field(default_factory=get_tessdata_best_dir)
+    best_languages: tuple[str, ...] = ()
 
     @property
     def supports_thresholding(self) -> bool:
@@ -54,6 +193,7 @@ class OcrPipelineConfig:
 
     preset_id: str = "universal"
     languages: list[str] = field(default_factory=lambda: ["deu", "eng"])
+    use_tessdata_best: bool = False
     oversample_dpi: int = 300
     deskew: bool = True
     rotate_pages: bool = True
@@ -305,7 +445,7 @@ def parse_version_tuple(raw_output: str) -> Optional[tuple[int, int, int]]:
 
 
 def probe_system_capabilities() -> SystemCapabilities:
-    """Inspect installed stable Debian/Ubuntu OCR tools and session backend."""
+    """Inspect installed stable Debian/Ubuntu OCR tools, tessdata_best, and session."""
     ocrmypdf_path = shutil.which("ocrmypdf")
     ocrmypdf_version: Optional[tuple[int, int, int]] = None
     if ocrmypdf_path:
@@ -347,6 +487,9 @@ def probe_system_capabilities() -> SystemCapabilities:
     elif session_type == "unknown" and os.environ.get("DISPLAY"):
         session_type = "x11"
 
+    best_dir = get_tessdata_best_dir()
+    best_languages = list_installed_best_languages(best_dir)
+
     return SystemCapabilities(
         ocrmypdf_path=ocrmypdf_path,
         ocrmypdf_version=ocrmypdf_version,
@@ -357,6 +500,8 @@ def probe_system_capabilities() -> SystemCapabilities:
         has_jbig2=shutil.which("jbig2") is not None,
         session_type=session_type,
         cpu_count=os.cpu_count() or 2,
+        tessdata_best_dir=best_dir,
+        best_languages=best_languages,
     )
 
 
@@ -364,7 +509,7 @@ def validate_pipeline_config(
     config: OcrPipelineConfig,
     capabilities: Optional[SystemCapabilities] = None,
 ) -> list[ValidationIssue]:
-    """Validate OCRmyPDF flag combinations and host package compatibility."""
+    """Validate OCRmyPDF flag combinations, tessdata_best availability, and host packages."""
     issues: list[ValidationIssue] = []
 
     if not config.languages:
@@ -437,6 +582,24 @@ def validate_pipeline_config(
         )
 
     if capabilities is not None:
+        if config.use_tessdata_best and config.languages:
+            missing_best = [
+                lang for lang in config.languages if lang not in capabilities.best_languages
+            ]
+            if missing_best:
+                langs_arg = " ".join(missing_best)
+                issues.append(
+                    ValidationIssue(
+                        severity="warning",
+                        code="TESSDATA_BEST_MISSING",
+                        message=(
+                            f"tessdata_best model(s) not downloaded yet for: {', '.join(missing_best)}. "
+                            f"Click 'Download tessdata_best' or run "
+                            f"`mintocr-workbench --download-tessdata-best {langs_arg}`."
+                        ),
+                    )
+                )
+
         if (config.clean or config.clean_final) and not capabilities.has_unpaper:
             issues.append(
                 ValidationIssue(
@@ -464,6 +627,7 @@ def validate_pipeline_config(
                 language
                 for language in config.languages
                 if language not in capabilities.installed_languages
+                and language not in capabilities.best_languages
             ]
             if missing_languages:
                 packages = " ".join(f"tesseract-ocr-{lang}" for lang in missing_languages)
@@ -489,6 +653,35 @@ def resolve_output_path(
     """Compute a non-destructive output PDF path for an input document."""
     target_directory = output_dir if output_dir is not None else input_path.parent
     return target_directory / f"{input_path.stem}{suffix}.pdf"
+
+
+def build_ocrmypdf_env(
+    config: OcrPipelineConfig,
+    capabilities: Optional[SystemCapabilities] = None,
+    base_env: Optional[dict[str, str]] = None,
+) -> dict[str, str]:
+    """Build subprocess environment variables, injecting TESSDATA_PREFIX when active."""
+    env = dict(os.environ if base_env is None else base_env)
+    if not config.use_tessdata_best:
+        env.pop("TESSDATA_PREFIX", None)
+        return env
+
+    best_dir = (
+        capabilities.tessdata_best_dir
+        if capabilities is not None
+        else get_tessdata_best_dir()
+    )
+    available_best = (
+        capabilities.best_languages
+        if capabilities is not None
+        else list_installed_best_languages(best_dir)
+    )
+    if any(lang in available_best for lang in config.languages):
+        sync_system_tessdata_symlinks(best_dir)
+        env["TESSDATA_PREFIX"] = str(best_dir)
+    else:
+        env.pop("TESSDATA_PREFIX", None)
+    return env
 
 
 def build_ocrmypdf_command(
@@ -522,7 +715,6 @@ def build_ocrmypdf_command(
     elif config.text_strategy == "redo-ocr":
         command.append("--redo-ocr")
 
-    # Respect OCRmyPDF restriction: --redo-ocr rejects image-mutating preprocessing flags.
     allow_image_transforms = config.text_strategy != "redo-ocr"
     if allow_image_transforms:
         if config.deskew:
@@ -566,9 +758,15 @@ def build_ocrmypdf_command(
     return command
 
 
-def format_command_preview(command: list[str]) -> str:
-    """Format an argument vector into a copyable POSIX shell command."""
-    return shlex.join(command)
+def format_command_preview(
+    command: list[str],
+    tessdata_prefix: Optional[Path] = None,
+) -> str:
+    """Format an argument vector (with optional TESSDATA_PREFIX) into a POSIX command."""
+    joined = shlex.join(command)
+    if tessdata_prefix is not None:
+        return f"TESSDATA_PREFIX={shlex.quote(str(tessdata_prefix))} {joined}"
+    return joined
 
 
 def run_ocrmypdf_job(
@@ -581,7 +779,11 @@ def run_ocrmypdf_job(
 ) -> JobResult:
     """Execute a single OCRmyPDF job with streaming stderr/stdout log capture."""
     command = build_ocrmypdf_command(input_path, output_path, config, capabilities)
+    env = build_ocrmypdf_env(config, capabilities)
     collected_lines: list[str] = []
+
+    if "TESSDATA_PREFIX" in env and on_log_line:
+        on_log_line(f"Using tessdata_best via TESSDATA_PREFIX={env['TESSDATA_PREFIX']}")
 
     try:
         process = subprocess.Popen(
@@ -590,6 +792,7 @@ def run_ocrmypdf_job(
             stderr=subprocess.STDOUT,
             text=True,
             bufsize=1,
+            env=env,
         )
     except OSError as error:
         message = f"Failed to launch ocrmypdf: {error}"

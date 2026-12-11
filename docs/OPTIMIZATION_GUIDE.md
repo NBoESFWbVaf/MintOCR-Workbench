@@ -30,6 +30,12 @@ Global Otsu binarization fails on documents with book-gutter shadows, yellowed p
 
 Listing the primary document language first (`deu+eng`) biases Tesseract's dictionary and umlaut/ligature scoring toward German while seamlessly recognizing English technical terms.
 
+### 6. Floating-Point `tessdata_best` LSTM Models (`TESSDATA_PREFIX`)
+
+Debian, Ubuntu, and Linux Mint ship 8-bit quantized `tessdata_fast` models by default (`tesseract-ocr-deu`, `tesseract-ocr-eng`). While fast, quantization loses precision on German umlauts (`ä/ö/ü/ß`), serif fonts, ligatures, small footnotes, and degraded scans.
+
+MintOCR Workbench can download the official full floating-point **`tessdata_best`** models into user space (`~/.local/share/mintocr-workbench/tessdata_best`) and pass `TESSDATA_PREFIX` strictly per OCRmyPDF subprocess. Because Tesseract stops searching `/usr/share/tesseract-ocr` when `TESSDATA_PREFIX` is set, MintOCR Workbench automatically symlinks `osd.traineddata`, `configs/`, `tessconfigs/`, and all non-overridden system `.traineddata` files into the user directory so `--rotate-pages` and fallback languages remain 100% functional without touching any system-managed APT files.
+
 ## Built-In Preset Matrix
 
 | Preset ID | Target Documents | Oversample | Thresholding | Cleaning | Text Strategy |
