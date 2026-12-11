@@ -5,6 +5,15 @@ All notable changes to **MintOCR Workbench** are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project strictly adheres to [Semantic Versioning 2.0.0](https://semver.org/).
 
+## [0.3.0] - 2026-12-11
+
+### Added
+
+- Profile-specific `--tesseract-config` generation (`~/.config/mintocr-workbench/tesseract-configs/<preset>.cfg`) activating Tesseract system/frequency DAWGs (`load_system_dawg 1`, `load_freq_dawg 1`, `tessedit_enable_dict_correction 1`) plus profile tuning (`preserve_interword_spaces 1` for *Structured Tables & Forms*, `textord_heavy_nr 1` for *Poor Scans* and *Smartphone Photos*).
+- Editable German and English user dictionaries (`deu.txt`, `eng.txt`) and OCR patterns (`patterns.txt` for dates, IBANs, and currency amounts) in `~/.config/mintocr-workbench/dictionaries/` passed via `user_words_file` and `user_patterns_file`.
+- Authorized stable APT system dictionary integration (`wngerman` and `wamerican` in `install.sh` and `debian/control` `Recommends:`): high-value umlaut/compound terms are merged with a fast per-language cap for Tesseract while full system + user wordlists power automatic post-OCR `.txt` sidecar dictionary coverage scoring.
+- CLI options `--init-dictionaries` and `--check-dictionary <file.txt>`, dictionary detection in `--check-system`, and GTK3/GTK4 toggles + *Open Dictionaries* buttons.
+
 ## [0.2.0] - 2026-12-11
 
 ### Added

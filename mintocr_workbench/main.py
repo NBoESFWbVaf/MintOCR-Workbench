@@ -8,6 +8,7 @@ GTK4/libadwaita packages are installed.
 from __future__ import annotations
 
 import argparse
+from pathlib import Path
 import sys
 from typing import Sequence
 
@@ -16,6 +17,10 @@ from mintocr_workbench.core import (
     download_tessdata_best,
     get_builtin_presets,
     probe_system_capabilities,
+)
+from mintocr_workbench.dictionaries import (
+    ensure_user_dictionaries,
+    evaluate_text_dictionary_coverage,
 )
 
 
@@ -55,6 +60,16 @@ def build_argument_parser() -> argparse.ArgumentParser:
             "(defaults to: deu eng) and exit."
         ),
     )
+    parser.add_argument(
+        "--init-dictionaries",
+        action="store_true",
+        help="Initialize editable DE/EN user dictionaries and OCR patterns in user config.",
+    )
+    parser.add_argument(
+        "--check-dictionary",
+        metavar="TXT_FILE",
+        help="Score an OCR .txt file against installed DE/EN APT and user dictionaries.",
+    )
     return parser
 
 
@@ -62,6 +77,31 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Parse CLI arguments and launch the requested MintOCR Workbench mode."""
     parser = build_argument_parser()
     args, remaining_args = parser.parse_known_args(argv)
+
+    if args.init_dictionaries:
+        seeded = ensure_user_dictionaries()
+        print("User dictionaries initialized:")
+        for key, file_path in seeded.items():
+            print(f"  {key:8s} -> {file_path}")
+        return 0
+
+    if args.check_dictionary:
+        target = Path(args.check_dictionary)
+        if not target.is_file():
+            print(f"Error: File not found: {target}", file=sys.stderr)
+            return 1
+        report = evaluate_text_dictionary_coverage(
+            target.read_text(encoding="utf-8", errors="ignore"),
+            ["deu", "eng"],
+        )
+        sources = ", ".join(report.dictionaries_used) or "none"
+        print(
+            f"Dictionary match: {report.coverage_percent:.1f}% "
+            f"({report.matched_words}/{report.total_words} words via {sources})"
+        )
+        if report.unknown_sample:
+            print(f"Top unrecognized tokens: {', '.join(report.unknown_sample)}")
+        return 0
 
     if args.download_tessdata_best is not None:
         languages = args.download_tessdata_best or ["deu", "eng"]
@@ -74,6 +114,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.check_system:
         caps = probe_system_capabilities()
+        sys_dicts = ", ".join(
+            f"{lang}={path.name}" for lang, path in caps.system_dictionaries
+        )
         print(f"{APP_NAME} v{__version__}")
         print(f"Session:       {caps.session_type}")
         print(f"OCRmyPDF:      {caps.version_label} ({caps.ocrmypdf_path or 'missing'})")
@@ -82,6 +125,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(
             f"tessdata_best: {', '.join(caps.best_languages) or 'not downloaded'} "
             f"({caps.tessdata_best_dir})"
+        )
+        print(
+            f"Dictionaries:  {sys_dicts or 'user-only'} (user dir: {caps.dictionaries_dir})"
         )
         print(f"unpaper:       {'available' if caps.has_unpaper else 'missing (recommended)'}")
         print(f"pngquant:      {'available' if caps.has_pngquant else 'optional'}")

@@ -22,6 +22,12 @@ from mintocr_workbench.core import (
     validate_language_code,
     validate_pipeline_config,
 )
+from mintocr_workbench.dictionaries import (
+    build_active_user_words_file,
+    ensure_user_dictionaries,
+    evaluate_text_dictionary_coverage,
+    write_tesseract_config_file,
+)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -60,6 +66,7 @@ class TestCorePipeline(unittest.TestCase):
             self.assertEqual(cmd[0], "/usr/bin/ocrmypdf")
             self.assertIn("-l", cmd)
             self.assertIn("deu+eng", cmd)
+            self.assertIn("--tesseract-config", cmd)
 
     def test_redo_ocr_rejects_image_transforms(self) -> None:
         config = OcrPipelineConfig(text_strategy="redo-ocr", deskew=True, clean=True)
@@ -171,6 +178,90 @@ class TestCorePipeline(unittest.TestCase):
             validate_language_code("../etc/passwd")
         with self.assertRaises(ValueError):
             validate_language_code("deu;rm -rf /")
+
+    def test_profile_tesseract_config_and_combined_dictionaries(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            dict_dir = root / "dictionaries"
+            cfg_dir = root / "configs"
+            sys_deu = root / "ngerman"
+            sys_eng = root / "american-english"
+
+            sys_deu.write_text(
+                "Haus\nWärmepumpenförderung\nRechtschutzversicherung\nüberprüfen\n",
+                encoding="utf-8",
+            )
+            sys_eng.write_text(
+                "cat\nAuthorization\nacknowledgement\n",
+                encoding="utf-8",
+            )
+
+            # Seed editable user dictionaries and append a custom term
+            seeded = ensure_user_dictionaries(dict_dir)
+            with seeded["deu"].open("a", encoding="utf-8") as handle:
+                handle.write("SonderprojektX\n")
+
+            # Re-seeding must never overwrite user edits
+            ensure_user_dictionaries(dict_dir)
+            self.assertIn("SonderprojektX", seeded["deu"].read_text(encoding="utf-8"))
+
+            words_path, total_count = build_active_user_words_file(
+                ["deu", "eng"],
+                use_system_dictionaries=True,
+                dictionaries_dir=dict_dir,
+                system_dictionaries={"deu": sys_deu, "eng": sys_eng},
+                max_system_words_per_lang=2,
+            )
+            words_text = words_path.read_text(encoding="utf-8")
+            self.assertGreater(total_count, 50)
+            self.assertIn("SonderprojektX", words_text)
+            self.assertIn("Wärmepumpenförderung", words_text)
+            self.assertIn("Authorization", words_text)
+
+            tables_cfg = write_tesseract_config_file(
+                "tables-forms",
+                ["deu", "eng"],
+                config_dir=cfg_dir,
+                dictionaries_dir=dict_dir,
+                system_dictionaries={"deu": sys_deu, "eng": sys_eng},
+            )
+            tables_content = tables_cfg.read_text(encoding="utf-8")
+            self.assertIn("preserve_interword_spaces 1", tables_content)
+            self.assertIn("load_system_dawg 1", tables_content)
+            self.assertIn("tessedit_enable_dict_correction 1", tables_content)
+            self.assertIn("user_words_file", tables_content)
+            self.assertIn("user_patterns_file", tables_content)
+
+            poor_cfg = write_tesseract_config_file(
+                "poor-scan",
+                ["deu", "eng"],
+                config_dir=cfg_dir,
+                dictionaries_dir=dict_dir,
+                system_dictionaries={"deu": sys_deu, "eng": sys_eng},
+            )
+            self.assertIn("textord_heavy_nr 1", poor_cfg.read_text(encoding="utf-8"))
+
+    def test_sidecar_dictionary_coverage_scoring(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            dict_dir = root / "dictionaries"
+            sys_deu = root / "ngerman"
+            sys_eng = root / "american-english"
+            sys_deu.write_text("Bescheid\nPrüfung\n", encoding="utf-8")
+            sys_eng.write_text("Report\nVerified\n", encoding="utf-8")
+
+            report = evaluate_text_dictionary_coverage(
+                "Steuerbescheid Prüfung Verified Invoice XyzGlitchToken",
+                ["deu", "eng"],
+                dictionaries_dir=dict_dir,
+                system_dictionaries={"deu": sys_deu, "eng": sys_eng},
+            )
+            self.assertEqual(report.total_words, 5)
+            self.assertEqual(report.matched_words, 4)
+            self.assertEqual(report.coverage_percent, 80.0)
+            self.assertIn("XyzGlitchToken", report.unknown_sample)
+            self.assertIn("ngerman", report.dictionaries_used)
+            self.assertIn("american-english", report.dictionaries_used)
 
     def test_ui_modules_contain_no_x11_only_apis(self) -> None:
         """Ensure Wayland compatibility by forbidding X11-only APIs in GTK modules."""

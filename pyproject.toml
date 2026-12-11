@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mintocr-workbench"
-version = "0.2.0"
+version = "0.3.0"
 description = "Accuracy-focused GTK3-first (optional GTK4/libadwaita) Wayland/X11 GUI for OCRmyPDF"
 readme = "README.md"
 license = { text = "MIT" }

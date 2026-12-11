@@ -17,6 +17,7 @@ import licenseTxt from '../LICENSE?raw';
 
 import pkgInitPy from '../mintocr_workbench/__init__.py?raw';
 import pkgCorePy from '../mintocr_workbench/core.py?raw';
+import pkgDictPy from '../mintocr_workbench/dictionaries.py?raw';
 import pkgGtk3Py from '../mintocr_workbench/ui_gtk3.py?raw';
 import pkgGtk4Py from '../mintocr_workbench/ui_gtk4.py?raw';
 import pkgMainPy from '../mintocr_workbench/main.py?raw';
@@ -68,7 +69,7 @@ export const REPOSITORY_FILES: RepositoryFile[] = [
     path: 'install.sh',
     category: 'Core & Installer',
     language: 'bash',
-    description: 'Turnkey APT installer (deu+eng, GTK3 default, optional --with-tessdata-best & --with-gtk4)',
+    description: 'Turnkey APT installer (deu+eng, wngerman+wamerican, GTK3 default, optional --with-tessdata-best & --with-gtk4)',
     content: installSh,
     executable: true,
   },
@@ -76,21 +77,28 @@ export const REPOSITORY_FILES: RepositoryFile[] = [
     path: 'mintocr_workbench/__init__.py',
     category: 'Core & Installer',
     language: 'python',
-    description: 'SemVer v0.2.0 package metadata and Freedesktop APP_ID',
+    description: 'SemVer v0.3.0 package metadata and Freedesktop APP_ID',
     content: pkgInitPy,
   },
   {
     path: 'mintocr_workbench/core.py',
     category: 'Core & Installer',
     language: 'python',
-    description: 'Toolkit-independent OCR presets, tessdata_best downloader, validator, host prober, and runner',
+    description: 'Toolkit-independent OCR presets, tessdata_best manager, validator, host prober, and runner',
     content: pkgCorePy,
+  },
+  {
+    path: 'mintocr_workbench/dictionaries.py',
+    category: 'Core & Installer',
+    language: 'python',
+    description: 'Profile --tesseract-config generator, editable DE/EN user dictionaries, wngerman/wamerican enrichment, and sidecar scorer',
+    content: pkgDictPy,
   },
   {
     path: 'mintocr_workbench/main.py',
     category: 'Core & Installer',
     language: 'python',
-    description: 'GTK3-first CLI entrypoint with --toolkit, --download-tessdata-best, and --check-system',
+    description: 'GTK3-first CLI entrypoint with --toolkit, --download-tessdata-best, --init-dictionaries, --check-dictionary, and --check-system',
     content: pkgMainPy,
   },
   {
@@ -175,7 +183,7 @@ export const REPOSITORY_FILES: RepositoryFile[] = [
     path: 'debian/changelog',
     category: 'Debian Packaging',
     language: 'text',
-    description: 'Debian package changelog for v0.2.0-1',
+    description: 'Debian package changelog for v0.3.0-1',
     content: debianChangelog,
   },
   {
@@ -267,7 +275,7 @@ export const REPOSITORY_FILES: RepositoryFile[] = [
     path: 'CHANGELOG.md',
     category: 'Docs & Governance',
     language: 'markdown',
-    description: 'Keep-a-Changelog + Semantic Versioning 2.0.0 history (v0.2.0)',
+    description: 'Keep-a-Changelog + Semantic Versioning 2.0.0 history (v0.3.0)',
     content: changelogMd,
   },
   {

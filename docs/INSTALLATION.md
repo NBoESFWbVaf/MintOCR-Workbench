@@ -22,6 +22,7 @@ By default, `./install.sh` installs the following minimal stable APT packages:
 | `tesseract-ocr` | LSTM OCR engine | Required |
 | `tesseract-ocr-deu`, `tesseract-ocr-eng` | Default German and English language models | Required |
 | `unpaper` | Scan speckle/border cleanup (`--clean` / `--clean-final`) | Recommended |
+| `wngerman`, `wamerican` | Stable German & English system dictionaries for OCR enrichment and sidecar scoring | Recommended |
 
 ### Adding Optional GTK4 / libadwaita Support
 
@@ -67,7 +68,7 @@ To build and install a native system package managed by `dpkg`/`apt`:
 sudo apt-get update
 sudo apt-get install -y debhelper dpkg-dev
 ./scripts/build-deb.sh
-sudo apt-get install -y ../mintocr-workbench_0.2.0-1_all.deb
+sudo apt-get install -y ../mintocr-workbench_0.3.0-1_all.deb
 ```
 
 ## 3. Verifying Your Installation
@@ -81,6 +82,7 @@ Expected output on Linux Mint 22.3 (Ubuntu 24.04 Noble base):
 - `OCRmyPDF: 15.2.0 (/usr/bin/ocrmypdf)`
 - `Languages: deu, eng, osd`
 - `tessdata_best: deu, eng (~/.local/share/mintocr-workbench/tessdata_best)` (when installed)
+- `Dictionaries: deu=ngerman, eng=american-english (user dir: ~/.config/mintocr-workbench/dictionaries)`
 - `unpaper: available`
 - `Session: wayland` or `x11`
 

@@ -1,3 +1,12 @@
+mintocr-workbench (0.3.0-1) unstable; urgency=medium
+
+  * Add profile-specific --tesseract-config generation (preserve_interword_spaces, textord_heavy_nr, DAWG correction).
+  * Integrate editable DE/EN user dictionaries & patterns combined with bounded wngerman/wamerican APT wordlists.
+  * Add automatic post-OCR dictionary coverage scoring for .txt sidecars and CLI --check-dictionary / --init-dictionaries.
+  * Add wngerman and wamerican to Recommends and install.sh.
+
+ -- MintOCR Workbench Maintainers <maintainers@mintocr.invalid>  Fri, 11 Dec 2026 06:00:00 +0000
+
 mintocr-workbench (0.2.0-1) unstable; urgency=medium
 
   * Add user-space high-accuracy tessdata_best model support via TESSDATA_PREFIX.

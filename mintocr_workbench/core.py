@@ -20,6 +20,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Optional, Sequence
 
+from mintocr_workbench.dictionaries import (
+    evaluate_text_dictionary_coverage,
+    find_system_dictionaries,
+    get_dictionaries_dir,
+    get_tesseract_config_path,
+    write_tesseract_config_file,
+)
+
 TESSDATA_BEST_BASE_URL = (
     "https://raw.githubusercontent.com/tesseract-ocr/tessdata_best/main"
 )
@@ -126,7 +134,7 @@ def download_tessdata_best(
 
         request = urllib.request.Request(
             url,
-            headers={"User-Agent": "MintOCR-Workbench/0.2.0"},
+            headers={"User-Agent": "MintOCR-Workbench/0.3.0"},
         )
         try:
             with urllib.request.urlopen(request, timeout=timeout_seconds) as response:
@@ -170,6 +178,13 @@ class SystemCapabilities:
     cpu_count: int
     tessdata_best_dir: Path = field(default_factory=get_tessdata_best_dir)
     best_languages: tuple[str, ...] = ()
+    dictionaries_dir: Path = field(default_factory=get_dictionaries_dir)
+    system_dictionaries: tuple[tuple[str, Path], ...] = ()
+
+    @property
+    def system_dictionary_map(self) -> dict[str, Path]:
+        """Return detected system APT dictionaries keyed by Tesseract language code."""
+        return dict(self.system_dictionaries)
 
     @property
     def supports_thresholding(self) -> bool:
@@ -194,6 +209,9 @@ class OcrPipelineConfig:
     preset_id: str = "universal"
     languages: list[str] = field(default_factory=lambda: ["deu", "eng"])
     use_tessdata_best: bool = False
+    use_tesseract_config: bool = True
+    use_dictionaries: bool = True
+    use_system_dictionaries: bool = True
     oversample_dpi: int = 300
     deskew: bool = True
     rotate_pages: bool = True
@@ -489,6 +507,7 @@ def probe_system_capabilities() -> SystemCapabilities:
 
     best_dir = get_tessdata_best_dir()
     best_languages = list_installed_best_languages(best_dir)
+    system_dicts = tuple(sorted(find_system_dictionaries().items()))
 
     return SystemCapabilities(
         ocrmypdf_path=ocrmypdf_path,
@@ -502,6 +521,8 @@ def probe_system_capabilities() -> SystemCapabilities:
         cpu_count=os.cpu_count() or 2,
         tessdata_best_dir=best_dir,
         best_languages=best_languages,
+        dictionaries_dir=get_dictionaries_dir(),
+        system_dictionaries=system_dicts,
     )
 
 
@@ -642,6 +663,31 @@ def validate_pipeline_config(
                     )
                 )
 
+        if (
+            config.use_tesseract_config
+            and config.use_dictionaries
+            and config.use_system_dictionaries
+        ):
+            dict_pkg_map = {"deu": "wngerman", "eng": "wamerican"}
+            missing_dict_pkgs = [
+                dict_pkg_map[lang]
+                for lang in config.languages
+                if lang in dict_pkg_map and lang not in capabilities.system_dictionary_map
+            ]
+            if missing_dict_pkgs:
+                issues.append(
+                    ValidationIssue(
+                        severity="warning",
+                        code="SYSTEM_DICTIONARY_MISSING",
+                        message=(
+                            f"Optional APT system dictionary package(s) not installed: "
+                            f"{', '.join(missing_dict_pkgs)}. Install via "
+                            f"`sudo apt install {' '.join(missing_dict_pkgs)}` "
+                            "(editable user DE/EN dictionaries remain active)."
+                        ),
+                    )
+                )
+
     return issues
 
 
@@ -689,6 +735,7 @@ def build_ocrmypdf_command(
     output_path: Path,
     config: OcrPipelineConfig,
     capabilities: Optional[SystemCapabilities] = None,
+    tesseract_config_path: Optional[Path] = None,
 ) -> list[str]:
     """Build a deterministic, shell-safe OCRmyPDF argument vector."""
     binary = (
@@ -730,6 +777,14 @@ def build_ocrmypdf_command(
 
     command.extend(["--tesseract-oem", str(config.tesseract_oem)])
     command.extend(["--tesseract-pagesegmode", str(config.tesseract_psm)])
+
+    if config.use_tesseract_config:
+        cfg_path = (
+            tesseract_config_path
+            if tesseract_config_path is not None
+            else get_tesseract_config_path(config.preset_id)
+        )
+        command.extend(["--tesseract-config", str(cfg_path)])
 
     if config.tesseract_thresholding != "auto" and (
         capabilities is None or capabilities.supports_thresholding
@@ -778,10 +833,31 @@ def run_ocrmypdf_job(
     on_log_line: Optional[Callable[[str], None]] = None,
 ) -> JobResult:
     """Execute a single OCRmyPDF job with streaming stderr/stdout log capture."""
-    command = build_ocrmypdf_command(input_path, output_path, config, capabilities)
+    generated_cfg_path: Optional[Path] = None
+    if config.use_tesseract_config:
+        dict_dir = capabilities.dictionaries_dir if capabilities is not None else None
+        sys_dicts = capabilities.system_dictionary_map if capabilities is not None else None
+        generated_cfg_path = write_tesseract_config_file(
+            config.preset_id,
+            config.languages,
+            use_dictionaries=config.use_dictionaries,
+            use_system_dictionaries=config.use_system_dictionaries,
+            dictionaries_dir=dict_dir,
+            system_dictionaries=sys_dicts,
+        )
+
+    command = build_ocrmypdf_command(
+        input_path,
+        output_path,
+        config,
+        capabilities,
+        tesseract_config_path=generated_cfg_path,
+    )
     env = build_ocrmypdf_env(config, capabilities)
     collected_lines: list[str] = []
 
+    if generated_cfg_path is not None and on_log_line:
+        on_log_line(f"Using profile Tesseract config: {generated_cfg_path}")
     if "TESSDATA_PREFIX" in env and on_log_line:
         on_log_line(f"Using tessdata_best via TESSDATA_PREFIX={env['TESSDATA_PREFIX']}")
 
@@ -819,6 +895,35 @@ def run_ocrmypdf_job(
             break
 
     return_code = process.wait()
+
+    if return_code == 0 and not cancelled and config.write_sidecar_text:
+        sidecar_path = output_path.with_suffix(".txt")
+        if sidecar_path.is_file():
+            sidecar_text = sidecar_path.read_text(encoding="utf-8", errors="ignore")
+            report = evaluate_text_dictionary_coverage(
+                sidecar_text,
+                config.languages,
+                dictionaries_dir=capabilities.dictionaries_dir if capabilities else None,
+                system_dictionaries=(
+                    capabilities.system_dictionary_map if capabilities else None
+                ),
+            )
+            sources = ", ".join(report.dictionaries_used) or "none"
+            summary_line = (
+                f"[DICT] Dictionary match: {report.coverage_percent:.1f}% "
+                f"({report.matched_words}/{report.total_words} words via {sources})"
+            )
+            collected_lines.append(summary_line)
+            if on_log_line:
+                on_log_line(summary_line)
+            if report.unknown_sample:
+                unknown_line = (
+                    f"[DICT] Top unrecognized tokens: {', '.join(report.unknown_sample[:8])}"
+                )
+                collected_lines.append(unknown_line)
+                if on_log_line:
+                    on_log_line(unknown_line)
+
     return JobResult(
         input_path=input_path,
         output_path=output_path,

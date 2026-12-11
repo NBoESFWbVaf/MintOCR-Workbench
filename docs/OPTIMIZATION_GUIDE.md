@@ -36,6 +36,15 @@ Debian, Ubuntu, and Linux Mint ship 8-bit quantized `tessdata_fast` models by de
 
 MintOCR Workbench can download the official full floating-point **`tessdata_best`** models into user space (`~/.local/share/mintocr-workbench/tessdata_best`) and pass `TESSDATA_PREFIX` strictly per OCRmyPDF subprocess. Because Tesseract stops searching `/usr/share/tesseract-ocr` when `TESSDATA_PREFIX` is set, MintOCR Workbench automatically symlinks `osd.traineddata`, `configs/`, `tessconfigs/`, and all non-overridden system `.traineddata` files into the user directory so `--rotate-pages` and fallback languages remain 100% functional without touching any system-managed APT files.
 
+### 7. Profile-Specific `--tesseract-config` & Combined DE/EN Dictionaries
+
+MintOCR Workbench generates a tailored Tesseract configuration file in `~/.config/mintocr-workbench/tesseract-configs/<preset>.cfg` and passes it via `--tesseract-config`:
+
+- **DAWG Dictionary Correction:** Enables `load_system_dawg 1`, `load_freq_dawg 1`, and `tessedit_enable_dict_correction 1`.
+- **Profile Tuning:** Activates `preserve_interword_spaces 1` for *Structured Tables & Forms* (keeping column alignment intact) and `textord_heavy_nr 1` for *Poor Scans* and *Smartphone Photos* (heavy noise reduction before line detection).
+- **Combined Editable DE/EN + APT Dictionaries (`wngerman`, `wamerican`):** Seeds editable `deu.txt`, `eng.txt`, and `patterns.txt` in `~/.config/mintocr-workbench/dictionaries/` (preserving custom edits across updates) and merges a fast, bounded subset of high-value umlaut and compound terms from `/usr/share/dict/ngerman` and `/usr/share/dict/american-english` into `user_words_file` without slowing down per-page recognition.
+- **Post-OCR Dictionary Scoring:** Whenever a `.txt` sidecar is generated (or when running `mintocr-workbench --check-dictionary <file.txt>`), the full `wngerman`, `wamerican`, and user wordlists calculate an overall dictionary match percentage and surface the most frequent unrecognized tokens.
+
 ## Built-In Preset Matrix
 
 | Preset ID | Target Documents | Oversample | Thresholding | Cleaning | Text Strategy |

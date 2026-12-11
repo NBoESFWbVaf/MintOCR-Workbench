@@ -73,6 +73,8 @@ export function LinuxPackageView({
       'tesseract-ocr',
       ...effectiveLangs.map((lang) => `tesseract-ocr-${lang}`),
       'unpaper',
+      'wngerman',
+      'wamerican',
     ];
     if (includeGtk4) {
       packages.push('gir1.2-gtk-4.0', 'gir1.2-adw-1');
@@ -81,7 +83,7 @@ export function LinuxPackageView({
   }, [includeGtk4, effectiveLangs]);
 
   const conventionalCommitMessage =
-    'feat(ocr): add user-space tessdata_best support via TESSDATA_PREFIX (v0.2.0)';
+    'feat(ocr): add profile --tesseract-config and combined DE/EN dictionaries (v0.3.0)';
 
   const copyText = async (id: string, value: string) => {
     try {
@@ -126,7 +128,7 @@ export function LinuxPackageView({
           className="inline-flex items-center gap-2 rounded-md bg-[var(--mint-accent)] px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-[var(--mint-accent-hover)] disabled:opacity-60 whitespace-nowrap shrink-0"
         >
           <Download className="h-3.5 w-3.5" />
-          {exportingArchive ? 'Building Archive...' : 'Download .tar.gz (v0.2.0)'}
+          {exportingArchive ? 'Building Archive...' : 'Download .tar.gz (v0.3.0)'}
         </button>
       </div>
 

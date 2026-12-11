@@ -23,7 +23,9 @@ Depends:
  tesseract-ocr-eng
 Recommends:
  unpaper,
- pngquant
+ pngquant,
+ wngerman,
+ wamerican
 Suggests:
  gir1.2-gtk-4.0,
  gir1.2-adw-1,

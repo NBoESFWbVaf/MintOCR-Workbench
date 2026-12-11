@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# MintOCR Workbench v0.2.0 turnkey installer for Linux Mint, Debian, and Ubuntu.
-# Installs strictly stable APT packages (GTK3-first, optional GTK4/libadwaita)
-# and registers the Wayland/X11 Freedesktop desktop launcher.
+# MintOCR Workbench v0.3.0 turnkey installer for Linux Mint, Debian, and Ubuntu.
+# Installs strictly stable APT packages (GTK3-first, optional GTK4/libadwaita,
+# DE/EN dictionaries wngerman + wamerican) and registers the Wayland/X11 launcher.
 
 set -euo pipefail
 
@@ -116,6 +116,8 @@ if [[ "${SKIP_APT}" -eq 0 ]]; then
     ocrmypdf
     tesseract-ocr
     unpaper
+    wngerman
+    wamerican
   )
 
   for lang in "${OCR_LANGS[@]}"; do
@@ -152,6 +154,13 @@ if command -v update-desktop-database >/dev/null 2>&1; then
 fi
 if command -v gtk-update-icon-cache >/dev/null 2>&1; then
   ${SUDO} gtk-update-icon-cache -q -t -f "${PREFIX}/share/icons/hicolor" >/dev/null 2>&1 || true
+fi
+
+echo "Initializing editable DE/EN user dictionaries..."
+if [[ -n "${SUDO_USER:-}" && "${SUDO_USER}" != "root" ]]; then
+  sudo -u "${SUDO_USER}" "${INSTALL_BIN}" --init-dictionaries
+else
+  "${INSTALL_BIN}" --init-dictionaries
 fi
 
 if [[ "${WITH_TESSDATA_BEST}" -eq 1 ]]; then

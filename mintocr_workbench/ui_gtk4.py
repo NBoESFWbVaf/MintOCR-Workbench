@@ -38,6 +38,7 @@ from mintocr_workbench.core import (
     run_ocrmypdf_job,
     validate_pipeline_config,
 )
+from mintocr_workbench.dictionaries import ensure_user_dictionaries
 
 
 class MintOcrGtk4Window(Adw.ApplicationWindow):
@@ -108,6 +109,20 @@ class MintOcrGtk4Window(Adw.ApplicationWindow):
         tessdata_row.append(self.download_best_button)
         content_box.append(tessdata_row)
 
+        dict_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.tesseract_config_check = Gtk.CheckButton(
+            label="Apply profile --tesseract-config & DE/EN dictionaries"
+        )
+        self.tesseract_config_check.set_active(True)
+        self.tesseract_config_check.set_hexpand(True)
+        self.tesseract_config_check.connect("toggled", self._on_tesseract_config_toggled)
+        dict_row.append(self.tesseract_config_check)
+
+        open_dict_button = Gtk.Button(label="Open Dictionaries")
+        open_dict_button.connect("clicked", self._on_open_dictionaries_clicked)
+        dict_row.append(open_dict_button)
+        content_box.append(dict_row)
+
         self.queue_listbox = Gtk.ListBox()
         self.queue_listbox.add_css_class("boxed-list")
         drop_target = Gtk.DropTarget.new(Gio.File, Gdk.DragAction.COPY)
@@ -134,9 +149,13 @@ class MintOcrGtk4Window(Adw.ApplicationWindow):
 
     def _apply_preset(self, preset_id: str) -> None:
         preset = self.presets[preset_id]
+        use_profile_cfg = self.tesseract_config_check.get_active()
         self.config = replace(
             preset.config,
             use_tessdata_best=self.tessdata_best_check.get_active(),
+            use_tesseract_config=use_profile_cfg,
+            use_dictionaries=use_profile_cfg,
+            use_system_dictionaries=use_profile_cfg,
         )
         self.preset_summary_label.set_label(preset.summary)
         self._refresh_command_preview()
@@ -158,6 +177,23 @@ class MintOcrGtk4Window(Adw.ApplicationWindow):
             use_tessdata_best=self.tessdata_best_check.get_active(),
         )
         self._refresh_command_preview()
+
+    def _on_tesseract_config_toggled(self, _check: Gtk.CheckButton) -> None:
+        use_profile_cfg = self.tesseract_config_check.get_active()
+        self.config = replace(
+            self.config,
+            use_tesseract_config=use_profile_cfg,
+            use_dictionaries=use_profile_cfg,
+            use_system_dictionaries=use_profile_cfg,
+        )
+        self._refresh_command_preview()
+
+    def _on_open_dictionaries_clicked(self, _button: Gtk.Button) -> None:
+        ensure_user_dictionaries(self.capabilities.dictionaries_dir)
+        Gio.AppInfo.launch_default_for_uri(self.capabilities.dictionaries_dir.as_uri(), None)
+        self.status_label.set_label(
+            f"Opened user dictionaries: {self.capabilities.dictionaries_dir}"
+        )
 
     def _on_download_best_clicked(self, _button: Gtk.Button) -> None:
         languages = self.config.languages or ["deu", "eng"]

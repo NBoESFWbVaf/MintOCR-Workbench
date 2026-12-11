@@ -36,6 +36,7 @@ from mintocr_workbench.core import (
     run_ocrmypdf_job,
     validate_pipeline_config,
 )
+from mintocr_workbench.dictionaries import ensure_user_dictionaries
 
 
 class MintOcrGtk3Window(Gtk.ApplicationWindow):
@@ -237,6 +238,19 @@ class MintOcrGtk3Window(Gtk.ApplicationWindow):
         tessdata_row.pack_end(self.download_best_button, False, False, 0)
         controls_box.pack_start(tessdata_row, False, False, 0)
 
+        dict_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.tesseract_config_check = Gtk.CheckButton.new_with_label(
+            "Apply profile --tesseract-config & DE/EN dictionaries"
+        )
+        self.tesseract_config_check.set_active(True)
+        self.tesseract_config_check.connect("toggled", self._on_control_changed)
+        dict_row.pack_start(self.tesseract_config_check, True, True, 0)
+
+        open_dict_button = Gtk.Button.new_with_label("Open Dictionaries")
+        open_dict_button.connect("clicked", self._on_open_dictionaries_clicked)
+        dict_row.pack_end(open_dict_button, False, False, 0)
+        controls_box.pack_start(dict_row, False, False, 0)
+
         self.validation_label = Gtk.Label()
         self.validation_label.set_xalign(0.0)
         self.validation_label.set_line_wrap(True)
@@ -303,10 +317,14 @@ class MintOcrGtk3Window(Gtk.ApplicationWindow):
             for token in self.languages_entry.get_text().replace(",", "+").split("+")
             if token.strip()
         ]
+        use_profile_cfg = self.tesseract_config_check.get_active()
         self.config = OcrPipelineConfig(
             preset_id=preset_id,
             languages=raw_langs,
             use_tessdata_best=self.tessdata_best_check.get_active(),
+            use_tesseract_config=use_profile_cfg,
+            use_dictionaries=use_profile_cfg,
+            use_system_dictionaries=use_profile_cfg,
             oversample_dpi=int(self.oversample_spin.get_value()),
             deskew=self.deskew_check.get_active(),
             rotate_pages=self.rotate_check.get_active(),
@@ -459,6 +477,13 @@ class MintOcrGtk3Window(Gtk.ApplicationWindow):
                 f"tessdata_best ready in {self.capabilities.tessdata_best_dir}"
             )
         self._sync_config_from_widgets()
+
+    def _on_open_dictionaries_clicked(self, _button: Gtk.Button) -> None:
+        ensure_user_dictionaries(self.capabilities.dictionaries_dir)
+        Gio.AppInfo.launch_default_for_uri(self.capabilities.dictionaries_dir.as_uri(), None)
+        self._append_log(
+            f"Opened editable DE/EN user dictionaries: {self.capabilities.dictionaries_dir}"
+        )
 
     def _append_log(self, message: str) -> None:
         end_iter = self.log_buffer.get_end_iter()
