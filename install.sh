@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# MintOCR Workbench v0.4.0 turnkey installer for Linux Mint, Debian, and Ubuntu.
+# MintOCR Workbench v0.5.0 turnkey installer for Linux Mint, Debian, and Ubuntu.
 # Installs strictly stable APT packages (GTK3-first, optional GTK4/libadwaita,
-# Pillow preprocessing plugin, DE/EN dictionaries wngerman + wamerican).
+# Auto-Smart per-page classifier + Pillow plugin, DE/EN dictionaries wngerman + wamerican).
 
 set -euo pipefail
 

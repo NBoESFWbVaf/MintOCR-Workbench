@@ -1,3 +1,12 @@
+mintocr-workbench (0.5.0-1) unstable; urgency=medium
+
+  * Add Auto-Smart (Per-Page Auto-Detect) default preset inspecting every page of mixed PDFs and routing contiguous page runs to specialized pipelines (splitting/merging via pikepdf or Ghostscript, zero new APT dependencies).
+  * Add dedicated Bank Statements & Monospace preset (450 DPI, PSM 6, disabled DAWG over-correction, decimal-safe without unpaper wipe, zebra-row flattening, and subtle stroke reinforcement).
+  * Extend Pillow OCRmyPDF plugin with --mintocr-flatten-background and --mintocr-thicken-strokes.
+  * Add ISO 13616 IBAN Modulo-97 and monospace numeric integrity verification to the two-pass quality fallback and --analyze-pdf CLI diagnostic.
+
+ -- MintOCR Workbench Maintainers <maintainers@mintocr.invalid>  Fri, 11 Dec 2026 07:00:00 +0000
+
 mintocr-workbench (0.4.0-1) unstable; urgency=medium
 
   * Add Pillow-based OCRmyPDF preprocessing plugin (ocrmypdf_plugin.py) with contrast/gamma enhancement and HSV highlighter/stamp suppression.

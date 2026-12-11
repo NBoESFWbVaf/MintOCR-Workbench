@@ -18,6 +18,9 @@ export interface OcrPipelineConfig {
   useTesseractConfig: boolean;
   pluginEnhanceContrast: boolean;
   pluginSuppressHighlighter: boolean;
+  pluginFlattenBackground: boolean;
+  pluginThickenStrokes: boolean;
+  autoDetectPerPage: boolean;
   enableQualityFallback: boolean;
   oversampleDpi: number;
   deskew: boolean;
@@ -141,6 +144,88 @@ export const AVAILABLE_LANGUAGES: { code: string; label: string; aptPackage: str
 
 export const BUILTIN_PRESETS: OptimizationPreset[] = [
   {
+    id: 'auto-smart',
+    title: 'Auto-Smart (Per-Page Auto-Detect)',
+    shortLabel: 'Auto-Smart',
+    summary:
+      'Inspects EVERY page of mixed PDFs and routes each contiguous page range to Bank/Monospace, Photo Capture, Poor Scan, Tables, or Universal Adaptive.',
+    recommendedFor: 'Any single or mixed multi-page PDF (default)',
+    config: {
+      presetId: 'auto-smart',
+      languages: ['deu', 'eng'],
+      useTessdataBest: false,
+      useTesseractConfig: true,
+      pluginEnhanceContrast: false,
+      pluginSuppressHighlighter: false,
+      pluginFlattenBackground: false,
+      pluginThickenStrokes: false,
+      autoDetectPerPage: true,
+      enableQualityFallback: true,
+      oversampleDpi: 300,
+      deskew: true,
+      rotatePages: true,
+      rotatePagesThreshold: 10,
+      clean: true,
+      cleanFinal: false,
+      removeBackground: false,
+      unpaperArgs: '',
+      tesseractOem: 1,
+      tesseractPsm: 3,
+      tesseractThresholding: 'adaptive-otsu',
+      downsampleLargeImages: false,
+      outputType: 'pdfa-2',
+      optimizeLevel: 1,
+      jbig2Lossy: false,
+      fastWebView: false,
+      textStrategy: 'default',
+      jobs: 4,
+      writeSidecarText: false,
+      outputSuffix: '_ocr',
+      targetDistro: 'mint-22.3',
+    },
+  },
+  {
+    id: 'bank-monospace',
+    title: 'Bank Statements & Monospace',
+    shortLabel: 'Bank / Monospace',
+    summary:
+      '450 DPI, PSM 6, disabled DAWG over-correction, decimal-safe (no unpaper wipe), zebra-row flattening, subtle monospace stroke reinforcement, and IBAN Mod-97 checks.',
+    recommendedFor: 'Kontoauszüge, Courier, Monotype, OCR-B, dot-matrix',
+    config: {
+      presetId: 'bank-monospace',
+      languages: ['deu', 'eng'],
+      useTessdataBest: false,
+      useTesseractConfig: true,
+      pluginEnhanceContrast: true,
+      pluginSuppressHighlighter: false,
+      pluginFlattenBackground: true,
+      pluginThickenStrokes: true,
+      autoDetectPerPage: false,
+      enableQualityFallback: true,
+      oversampleDpi: 450,
+      deskew: true,
+      rotatePages: true,
+      rotatePagesThreshold: 10,
+      clean: false,
+      cleanFinal: false,
+      removeBackground: false,
+      unpaperArgs: '',
+      tesseractOem: 1,
+      tesseractPsm: 6,
+      tesseractThresholding: 'adaptive-otsu',
+      downsampleLargeImages: false,
+      outputType: 'pdfa-2',
+      optimizeLevel: 1,
+      jbig2Lossy: false,
+      fastWebView: false,
+      textStrategy: 'default',
+      jobs: 4,
+      writeSidecarText: false,
+      outputSuffix: '_ocr',
+      targetDistro: 'mint-22.3',
+    },
+  },
+  {
     id: 'universal',
     title: 'Universal Adaptive',
     shortLabel: 'Universal',
@@ -154,6 +239,9 @@ export const BUILTIN_PRESETS: OptimizationPreset[] = [
       useTesseractConfig: true,
       pluginEnhanceContrast: false,
       pluginSuppressHighlighter: false,
+      pluginFlattenBackground: false,
+      pluginThickenStrokes: false,
+      autoDetectPerPage: false,
       enableQualityFallback: true,
       oversampleDpi: 300,
       deskew: true,
@@ -192,6 +280,9 @@ export const BUILTIN_PRESETS: OptimizationPreset[] = [
       useTesseractConfig: true,
       pluginEnhanceContrast: true,
       pluginSuppressHighlighter: true,
+      pluginFlattenBackground: false,
+      pluginThickenStrokes: false,
+      autoDetectPerPage: false,
       enableQualityFallback: true,
       oversampleDpi: 400,
       deskew: true,
@@ -230,6 +321,9 @@ export const BUILTIN_PRESETS: OptimizationPreset[] = [
       useTesseractConfig: true,
       pluginEnhanceContrast: true,
       pluginSuppressHighlighter: true,
+      pluginFlattenBackground: true,
+      pluginThickenStrokes: false,
+      autoDetectPerPage: false,
       enableQualityFallback: true,
       oversampleDpi: 350,
       deskew: true,
@@ -268,6 +362,9 @@ export const BUILTIN_PRESETS: OptimizationPreset[] = [
       useTesseractConfig: true,
       pluginEnhanceContrast: false,
       pluginSuppressHighlighter: false,
+      pluginFlattenBackground: false,
+      pluginThickenStrokes: false,
+      autoDetectPerPage: false,
       enableQualityFallback: true,
       oversampleDpi: 400,
       deskew: true,
@@ -306,6 +403,9 @@ export const BUILTIN_PRESETS: OptimizationPreset[] = [
       useTesseractConfig: true,
       pluginEnhanceContrast: false,
       pluginSuppressHighlighter: false,
+      pluginFlattenBackground: false,
+      pluginThickenStrokes: false,
+      autoDetectPerPage: false,
       enableQualityFallback: true,
       oversampleDpi: 300,
       deskew: true,
@@ -344,6 +444,9 @@ export const BUILTIN_PRESETS: OptimizationPreset[] = [
       useTesseractConfig: true,
       pluginEnhanceContrast: false,
       pluginSuppressHighlighter: false,
+      pluginFlattenBackground: false,
+      pluginThickenStrokes: false,
+      autoDetectPerPage: false,
       enableQualityFallback: true,
       oversampleDpi: 300,
       deskew: true,
@@ -601,7 +704,12 @@ export function buildOcrmypdfArgs(
   const outputFilename = `${stem}${config.outputSuffix || '_ocr'}.pdf`;
   const args: string[] = ['ocrmypdf'];
 
-  if (config.pluginEnhanceContrast || config.pluginSuppressHighlighter) {
+  if (
+    config.pluginEnhanceContrast ||
+    config.pluginSuppressHighlighter ||
+    config.pluginFlattenBackground ||
+    config.pluginThickenStrokes
+  ) {
     args.push(
       '--plugin',
       '/usr/local/lib/mintocr-workbench/mintocr_workbench/ocrmypdf_plugin.py',
@@ -611,6 +719,12 @@ export function buildOcrmypdfArgs(
     }
     if (config.pluginSuppressHighlighter) {
       args.push('--mintocr-suppress-highlighter');
+    }
+    if (config.pluginFlattenBackground) {
+      args.push('--mintocr-flatten-background');
+    }
+    if (config.pluginThickenStrokes) {
+      args.push('--mintocr-thicken-strokes');
     }
   }
 
@@ -720,7 +834,7 @@ export function generateBatchBashScript(
     : '\n';
 
   return `#!/usr/bin/env bash
-# Generated by MintOCR Workbench v0.4.0
+# Generated by MintOCR Workbench v0.5.0
 # Safe batch OCRmyPDF runner for Linux Mint, Debian, and Ubuntu
 set -euo pipefail
 ${tessdataExport}INPUT_DIR="\${1:-.}"

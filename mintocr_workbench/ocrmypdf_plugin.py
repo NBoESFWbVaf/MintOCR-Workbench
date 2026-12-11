@@ -7,6 +7,9 @@ Tesseract is enhanced while the visible PDF page image remains untouched.
 Uses exclusively `python3-pil` (Pillow) from stable Debian/Ubuntu repositories
 with C-accelerated channel operations (zero NumPy or OpenCV dependencies):
 - HSV highlighter and pale colored stamp suppression (`--mintocr-suppress-highlighter`)
+- Flat-field zebra-row & shadow background flattening (`--mintocr-flatten-background`)
+- Gentle stroke reinforcement for thin Monotype/Courier/dot-matrix fonts
+  (`--mintocr-thicken-strokes`)
 - Adaptive contrast stretching, stroke gamma lift, and mild unsharp masking
   (`--mintocr-enhance-contrast`)
 """
@@ -26,6 +29,7 @@ HIGHLIGHTER_MIN_SATURATION = 55
 HIGHLIGHTER_MIN_VALUE = 155
 CONTRAST_CUTOFF_PERCENT = 1
 STROKE_GAMMA = 1.15
+THIN_STROKE_BLEND_ALPHA = 0.55
 
 
 def build_gamma_lut(gamma: float = STROKE_GAMMA) -> list[int]:
@@ -70,6 +74,60 @@ def suppress_colored_highlights(
     return cleaned_rgb
 
 
+def flatten_zebra_and_shadows(image: Any) -> Any:
+    """Flatten grey zebra table rows, light watermarks, and uneven shadows in C-speed Pillow.
+
+    Estimates the local paper/row background by aggressively downscaling horizontally
+    more than vertically (preserving crisp zebra row transitions while erasing thin
+    text strokes with MaxFilter passes), then lifts local background to white via
+    `ImageChops.add(gray, ImageChops.invert(background))`.
+    """
+    from PIL import Image, ImageChops, ImageFilter
+
+    original_mode = image.mode
+    grayscale = image.convert("L")
+    width, height = grayscale.size
+    if width < 16 or height < 16:
+        return image
+
+    small_w = max(16, width // 4)
+    small_h = max(16, height // 2)
+    resample = getattr(Image, "Resampling", Image).BILINEAR
+
+    bg_estimate = grayscale.resize((small_w, small_h), resample=resample)
+    bg_estimate = bg_estimate.filter(ImageFilter.MaxFilter(5))
+    bg_estimate = bg_estimate.filter(ImageFilter.MaxFilter(5))
+    bg_estimate = bg_estimate.filter(ImageFilter.GaussianBlur(radius=1.0))
+    bg_full = bg_estimate.resize((width, height), resample=resample)
+
+    flattened = ImageChops.add(grayscale, ImageChops.invert(bg_full))
+    if original_mode == "L":
+        return flattened
+    return flattened.convert(original_mode)
+
+
+def thicken_thin_strokes(
+    image: Any,
+    *,
+    blend_alpha: float = THIN_STROKE_BLEND_ALPHA,
+) -> Any:
+    """Gently reinforce thin Monotype, Courier, and dot-matrix strokes before binarization.
+
+    Blends the original grayscale image with a 3x3 morphological MinFilter (which expands
+    dark ink by 1px) so fragile 1-2px stems and matrix dots bridge cleanly without
+    closing tight counters inside digits like '8', '6', or '9'.
+    """
+    from PIL import Image, ImageFilter
+
+    original_mode = image.mode
+    grayscale = image.convert("L")
+    reinforced = grayscale.filter(ImageFilter.MinFilter(3))
+    blended = Image.blend(grayscale, reinforced, max(0.0, min(1.0, blend_alpha)))
+    if original_mode == "L":
+        return blended
+    return blended.convert(original_mode)
+
+
 def enhance_ocr_contrast(
     image: Any,
     *,
@@ -96,11 +154,17 @@ def preprocess_ocr_image(
     *,
     enhance_contrast: bool = True,
     suppress_highlighter: bool = False,
+    flatten_background: bool = False,
+    thicken_strokes: bool = False,
 ) -> Any:
     """Run the configured Pillow preprocessing stages on an OCR page image."""
     processed = image
     if suppress_highlighter:
         processed = suppress_colored_highlights(processed)
+    if flatten_background:
+        processed = flatten_zebra_and_shadows(processed)
+    if thicken_strokes:
+        processed = thicken_thin_strokes(processed)
     if enhance_contrast:
         processed = enhance_ocr_contrast(processed)
     return processed
@@ -125,6 +189,18 @@ def add_options(parser: Any) -> None:
         default=False,
         help="Suppress bright colored highlighters and pale stamps while preserving dark text.",
     )
+    group.add_argument(
+        "--mintocr-flatten-background",
+        action="store_true",
+        default=False,
+        help="Flatten grey zebra table rows, watermarks, and uneven shadows before OCR.",
+    )
+    group.add_argument(
+        "--mintocr-thicken-strokes",
+        action="store_true",
+        default=False,
+        help="Gently reinforce thin Monotype, Courier, and dot-matrix strokes before OCR.",
+    )
 
 
 @hookimpl
@@ -133,10 +209,19 @@ def filter_ocr_image(page: Any, image: Any) -> Any:
     options = getattr(page, "options", None)
     enhance_contrast = bool(getattr(options, "mintocr_enhance_contrast", False))
     suppress_highlighter = bool(getattr(options, "mintocr_suppress_highlighter", False))
-    if not (enhance_contrast or suppress_highlighter):
+    flatten_background = bool(getattr(options, "mintocr_flatten_background", False))
+    thicken_strokes = bool(getattr(options, "mintocr_thicken_strokes", False))
+    if not (
+        enhance_contrast
+        or suppress_highlighter
+        or flatten_background
+        or thicken_strokes
+    ):
         return image
     return preprocess_ocr_image(
         image,
         enhance_contrast=enhance_contrast,
         suppress_highlighter=suppress_highlighter,
+        flatten_background=flatten_background,
+        thicken_strokes=thicken_strokes,
     )

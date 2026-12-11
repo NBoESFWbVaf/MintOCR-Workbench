@@ -84,7 +84,7 @@ export function LinuxPackageView({
   }, [includeGtk4, effectiveLangs]);
 
   const conventionalCommitMessage =
-    'feat(ocr): add Pillow preprocessing plugin and two-pass quality fallback (v0.4.0)';
+    'feat(ocr): add Auto-Smart per-page detection and bank statement/monospace pipeline (v0.5.0)';
 
   const copyText = async (id: string, value: string) => {
     try {
@@ -129,7 +129,7 @@ export function LinuxPackageView({
           className="inline-flex items-center gap-2 rounded-md bg-[var(--mint-accent)] px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-[var(--mint-accent-hover)] disabled:opacity-60 whitespace-nowrap shrink-0"
         >
           <Download className="h-3.5 w-3.5" />
-          {exportingArchive ? 'Building Archive...' : 'Download .tar.gz (v0.4.0)'}
+          {exportingArchive ? 'Building Archive...' : 'Download .tar.gz (v0.5.0)'}
         </button>
       </div>
 
@@ -172,7 +172,7 @@ export function LinuxPackageView({
                 <span>1. Turnkey installer after git clone (Debian / Ubuntu / Linux Mint 22.3)</span>
                 <button
                   type="button"
-                  onClick={() => copyText('install-sh', `chmod +x install.sh && ${installCommand}`)}
+                  onClick={() => copyText('install-sh', `bash ${installCommand.replace(/^\.\//, '')}`)}
                   className="inline-flex items-center gap-1 font-medium text-[var(--mint-accent)] hover:underline"
                 >
                   {copiedId === 'install-sh' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
@@ -180,7 +180,7 @@ export function LinuxPackageView({
                 </button>
               </div>
               <pre className="overflow-x-auto rounded border border-[var(--border-subtle)] bg-[var(--canvas)] px-3 py-2 font-mono text-xs text-[var(--ink)]">
-                chmod +x install.sh &amp;&amp; {installCommand}
+                bash {installCommand.replace(/^\.\//, '')}
               </pre>
             </div>
 

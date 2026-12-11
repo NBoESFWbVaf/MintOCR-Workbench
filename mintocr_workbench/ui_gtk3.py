@@ -57,7 +57,7 @@ class MintOcrGtk3Window(Gtk.ApplicationWindow):
 
         self._build_header_bar()
         self._build_layout()
-        self._apply_preset("universal")
+        self._apply_preset("auto-smart")
 
     def _build_header_bar(self) -> None:
         header = Gtk.HeaderBar()
@@ -257,13 +257,21 @@ class MintOcrGtk3Window(Gtk.ApplicationWindow):
         self.plugin_highlighter_check = Gtk.CheckButton.new_with_label(
             "Pillow plugin: suppress highlighters & pale stamps (--mintocr-suppress-highlighter)"
         )
+        self.plugin_flatten_check = Gtk.CheckButton.new_with_label(
+            "Pillow plugin: flatten zebra table rows & shadows (--mintocr-flatten-background)"
+        )
+        self.plugin_thicken_check = Gtk.CheckButton.new_with_label(
+            "Pillow plugin: reinforce thin monospace/Monotype strokes (--mintocr-thicken-strokes)"
+        )
         self.quality_fallback_check = Gtk.CheckButton.new_with_label(
-            "Auto two-pass quality fallback (re-OCR at 400 DPI + Sauvola if dict match < 75%)"
+            "Auto two-pass quality fallback (dict < 75% or IBAN/numeric errors)"
         )
         self.quality_fallback_check.set_active(True)
         for plugin_toggle in (
             self.plugin_contrast_check,
             self.plugin_highlighter_check,
+            self.plugin_flatten_check,
+            self.plugin_thicken_check,
             self.quality_fallback_check,
         ):
             plugin_toggle.connect("toggled", self._on_control_changed)
@@ -327,11 +335,13 @@ class MintOcrGtk3Window(Gtk.ApplicationWindow):
         self.sidecar_check.set_active(cfg.write_sidecar_text)
         self.plugin_contrast_check.set_active(cfg.plugin_enhance_contrast)
         self.plugin_highlighter_check.set_active(cfg.plugin_suppress_highlighter)
+        self.plugin_flatten_check.set_active(cfg.plugin_flatten_background)
+        self.plugin_thicken_check.set_active(cfg.plugin_thicken_strokes)
         self.quality_fallback_check.set_active(cfg.enable_quality_fallback)
         self._sync_config_from_widgets()
 
     def _sync_config_from_widgets(self) -> None:
-        preset_id = self.preset_combo.get_active_id() or "universal"
+        preset_id = self.preset_combo.get_active_id() or "auto-smart"
         base_preset = self.presets[preset_id].config
         raw_langs = [
             token.strip()
@@ -348,6 +358,9 @@ class MintOcrGtk3Window(Gtk.ApplicationWindow):
             use_system_dictionaries=use_profile_cfg,
             plugin_enhance_contrast=self.plugin_contrast_check.get_active(),
             plugin_suppress_highlighter=self.plugin_highlighter_check.get_active(),
+            plugin_flatten_background=self.plugin_flatten_check.get_active(),
+            plugin_thicken_strokes=self.plugin_thicken_check.get_active(),
+            auto_detect_per_page=base_preset.auto_detect_per_page,
             enable_quality_fallback=self.quality_fallback_check.get_active(),
             oversample_dpi=int(self.oversample_spin.get_value()),
             deskew=self.deskew_check.get_active(),

@@ -13,6 +13,7 @@ import sys
 from typing import Sequence
 
 from mintocr_workbench import APP_NAME, __version__
+from mintocr_workbench.classifier import classify_pdf_document
 from mintocr_workbench.core import (
     download_tessdata_best,
     get_builtin_presets,
@@ -68,7 +69,12 @@ def build_argument_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--check-dictionary",
         metavar="TXT_FILE",
-        help="Score an OCR .txt file against installed DE/EN APT and user dictionaries.",
+        help="Score an OCR .txt file against installed DE/EN APT and user dictionaries + IBAN checks.",
+    )
+    parser.add_argument(
+        "--analyze-pdf",
+        metavar="PDF_FILE",
+        help="Inspect every page of a PDF and print Auto-Smart per-page preset routing.",
     )
     return parser
 
@@ -99,8 +105,32 @@ def main(argv: Sequence[str] | None = None) -> int:
             f"Dictionary match: {report.coverage_percent:.1f}% "
             f"({report.matched_words}/{report.total_words} words via {sources})"
         )
+        if report.financial and report.financial.is_financial_document:
+            fin = report.financial
+            print(
+                f"Financial check:  {fin.integrity_percent:.1f}% integrity "
+                f"(valid IBANs: {fin.valid_ibans}, invalid IBANs: {fin.invalid_ibans}, "
+                f"amounts: {fin.currency_amounts}, dates: {fin.dates_found})"
+            )
+            if fin.suspicious_numeric_tokens:
+                print(
+                    f"Suspicious numbers: {', '.join(fin.suspicious_numeric_tokens)}"
+                )
         if report.unknown_sample:
             print(f"Top unrecognized tokens: {', '.join(report.unknown_sample)}")
+        return 0
+
+    if args.analyze_pdf:
+        target = Path(args.analyze_pdf)
+        if not target.is_file():
+            print(f"Error: File not found: {target}", file=sys.stderr)
+            return 1
+        doc_cls = classify_pdf_document(target, ["deu", "eng"], on_log_line=print)
+        print(
+            f"Summary: {doc_cls.page_count} page(s), "
+            f"{'mixed document' if doc_cls.is_mixed else 'uniform document'} -> "
+            + ", ".join(f"{run.label}={run.preset_id}" for run in doc_cls.runs)
+        )
         return 0
 
     if args.download_tessdata_best is not None:

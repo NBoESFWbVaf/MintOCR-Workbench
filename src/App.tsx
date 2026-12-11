@@ -209,7 +209,7 @@ export default function App() {
     const next = customPresets.filter((item) => item.id !== presetId);
     setCustomPresets(next);
     if (config.presetId === presetId) {
-      applyPreset('universal');
+      applyPreset('auto-smart');
     }
     try {
       localStorage.setItem(CUSTOM_PRESETS_STORAGE_KEY, JSON.stringify(next));
@@ -383,17 +383,17 @@ export default function App() {
           content: file.content,
           executable: file.executable,
         })),
-        'mintocr-workbench-0.4.0',
+        'mintocr-workbench-0.5.0',
       );
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = 'mintocr-workbench-0.4.0.tar.gz';
+      link.download = 'mintocr-workbench-0.5.0.tar.gz';
       document.body.appendChild(link);
       link.click();
       link.remove();
       URL.revokeObjectURL(url);
-      showToast('Exported mintocr-workbench-0.4.0.tar.gz (ready for Linux Mint / Debian).');
+      showToast('Exported mintocr-workbench-0.5.0.tar.gz (ready for Linux Mint / Debian).');
     } finally {
       setExportingArchive(false);
     }
@@ -432,7 +432,7 @@ export default function App() {
             </span>
           </div>
           <p className="mt-1.5 text-xs text-[var(--ink-muted)] font-mono tabular-nums">
-            v0.4.0 · GTK3-first · Wayland/X11
+            v0.5.0 · GTK3-first · Wayland/X11
           </p>
         </div>
 
@@ -1247,6 +1247,28 @@ export default function App() {
                         />
                         <span>Suppress highlighters</span>
                       </label>
+                      <label className="flex items-center gap-2 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={config.pluginFlattenBackground}
+                          onChange={(e) =>
+                            updateConfig({ pluginFlattenBackground: e.target.checked })
+                          }
+                          className="accent-[var(--mint-accent)]"
+                        />
+                        <span>Flatten zebra/shadows</span>
+                      </label>
+                      <label className="flex items-center gap-2 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={config.pluginThickenStrokes}
+                          onChange={(e) =>
+                            updateConfig({ pluginThickenStrokes: e.target.checked })
+                          }
+                          className="accent-[var(--mint-accent)]"
+                        />
+                        <span>Reinforce monospace</span>
+                      </label>
                     </div>
                     <label className="flex items-center gap-2 text-xs text-[var(--ink)] cursor-pointer">
                       <input
@@ -1258,7 +1280,7 @@ export default function App() {
                         className="accent-[var(--mint-accent)]"
                       />
                       <span>
-                        Auto two-pass fallback (retry at 400 DPI + Sauvola if dict match &lt; 75%)
+                        Auto two-pass fallback (dict &lt; 75% or IBAN/numeric integrity errors)
                       </span>
                     </label>
 
@@ -1404,7 +1426,7 @@ export default function App() {
           <div className="flex items-center gap-2">
             <Terminal className="h-3.5 w-3.5 text-[var(--mint-accent)]" />
             <span>
-              MintOCR Workbench v0.4.0 · MIT License · Stable Debian / Ubuntu / Linux Mint 22.3
+              MintOCR Workbench v0.5.0 · MIT License · Stable Debian / Ubuntu / Linux Mint 22.3
             </span>
           </div>
           <div className="flex items-center gap-4">

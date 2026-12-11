@@ -1,7 +1,8 @@
-"""Profile-specific Tesseract config generation and DE/EN dictionary management.
+"""Profile-specific Tesseract config generation, DE/EN dictionaries, and financial checks.
 
-Combines two complementary accuracy sources without slowing down Tesseract:
-1. Compact, user-editable German/English domain dictionaries and OCR patterns in
+Combines three complementary accuracy mechanisms without slowing down Tesseract:
+1. Compact, user-editable German/English domain dictionaries (including banking and
+   monospace statement terms) and OCR patterns in
    `$XDG_CONFIG_HOME/mintocr-workbench/dictionaries/` (`deu.txt`, `eng.txt`,
    `patterns.txt`).
 2. Stable Debian/Ubuntu APT system dictionaries (`wngerman` -> `/usr/share/dict/ngerman`,
@@ -10,6 +11,11 @@ Combines two complementary accuracy sources without slowing down Tesseract:
      into Tesseract's `user_words_file` so recognition stays fast per page.
    - The complete system + user dictionaries are applied for post-OCR `.txt`
      sidecar dictionary coverage scoring.
+3. Financial and numeric integrity verification (`evaluate_financial_ocr_quality`):
+   - Validates ISO 13616 IBAN checksums (Modulo 97).
+   - Counts structured German/ISO dates and monetary amounts.
+   - Flags classic monospace OCR digit/letter confusions (such as `1.2O4,56` or
+     `DE89 37O4`) so the two-pass quality fallback catches corrupted statements.
 """
 
 from __future__ import annotations
@@ -37,16 +43,20 @@ GERMAN_UMLAUT_CHARS = frozenset("äöüÄÖÜß")
 DEFAULT_SYSTEM_ENRICHMENT_CAP_PER_LANG = 4000
 
 DEFAULT_USER_WORDS_DEU: tuple[str, ...] = (
-    # Administrative, tax, finance, legal, and compound terms sensitive to OCR errors
+    # Administrative, tax, banking, monospace statement, legal, and compound terms
     "Abschlagszahlung",
     "Aktenzeichen",
+    "Alter",
     "Amtsgericht",
     "Anlage",
     "Anlagen",
     "Arbeitsvertrag",
     "Artikelnummer",
     "Auftragsbestätigung",
+    "Auszug",
     "BAföG",
+    "BIC",
+    "BLZ",
     "Bankverbindung",
     "Beglaubigung",
     "Benutzername",
@@ -56,10 +66,16 @@ DEFAULT_USER_WORDS_DEU: tuple[str, ...] = (
     "Betriebskosten",
     "Bezeichnung",
     "Bruttobetrag",
+    "Buchungsdatum",
+    "Buchungstag",
+    "Buchungstext",
     "Bundesrepublik",
     "Bürgeramt",
+    "Commerzbank",
     "DEKRA",
+    "DKB",
     "Datenschutzerklärung",
+    "Dauerauftrag",
     "Deutschland",
     "Durchwahl",
     "Düsseldorf",
@@ -70,6 +86,7 @@ DEFAULT_USER_WORDS_DEU: tuple[str, ...] = (
     "Einzelpreis",
     "Elterngeld",
     "Entgeltabrechnung",
+    "Entgeltabschluss",
     "Erstattung",
     "Finanzamt",
     "Freibetrag",
@@ -83,21 +100,31 @@ DEFAULT_USER_WORDS_DEU: tuple[str, ...] = (
     "Geschäftszeichen",
     "Gewerbesteuer",
     "Gewährleistung",
+    "Girocard",
+    "Girokonto",
+    "Gläubiger-ID",
     "GmbH",
     "Grundsteuer",
     "Gutschrift",
     "Göttingen",
+    "Haben",
     "Haftpflichtversicherung",
     "Handelsregister",
     "Hauptuntersuchung",
     "Hausnummer",
     "IBAN",
+    "ING",
     "KGaA",
+    "Kartenzahlung",
     "Kindergeld",
     "Kirchensteuer",
+    "Kontoauszug",
+    "Kontoinhaber",
     "Kontonummer",
+    "Kontostand",
     "Kraftfahrzeug",
     "Krankenkasse",
+    "Kreditkarte",
     "Kundennummer",
     "Köln",
     "Kündigung",
@@ -106,6 +133,7 @@ DEFAULT_USER_WORDS_DEU: tuple[str, ...] = (
     "Lohnsteuer",
     "Lübeck",
     "Mahnung",
+    "Mandatsreferenz",
     "Mehrwertsteuer",
     "Meldebescheinigung",
     "Menge",
@@ -116,24 +144,30 @@ DEFAULT_USER_WORDS_DEU: tuple[str, ...] = (
     "Nachzahlung",
     "Nebenkostenabrechnung",
     "Nettobetrag",
+    "Neuer",
     "Nürnberg",
     "OHG",
     "Passwort",
     "Pauschbetrag",
     "Personalausweis",
+    "Postbank",
     "Postleitzahl",
     "Prokura",
     "Rechnungsnummer",
     "Reisepass",
     "Rentenversicherung",
     "Rückerstattung",
+    "Rücklastschrift",
     "SEPA",
+    "Saldo",
     "Schadensersatz",
     "Schlussrechnung",
     "Schlüssel",
     "Solidaritätszuschlag",
+    "Soll",
     "Sonderausgaben",
     "Sozialversicherung",
+    "Sparkasse",
     "Standesamt",
     "Stempel",
     "Steuerbescheid",
@@ -145,17 +179,22 @@ DEFAULT_USER_WORDS_DEU: tuple[str, ...] = (
     "Telefax",
     "Tübingen",
     "USt-IdNr",
+    "Umsatz",
     "Umsatzsteuer",
     "Umsatzsteuer-Identifikationsnummer",
     "Unterschrift",
+    "Valuta",
     "Verschlüsselung",
     "Vertragsbedingungen",
+    "Verwendungszweck",
+    "Volksbank",
     "Vollmacht",
     "Vorauszahlung",
     "Vorgangsnummer",
     "Vorsorgeaufwendungen",
     "Webseite",
     "Werbungskosten",
+    "Wertstellung",
     "Widerspruch",
     "Wiederherstellung",
     "Wohngeld",
@@ -163,6 +202,7 @@ DEFAULT_USER_WORDS_DEU: tuple[str, ...] = (
     "Zahlungsziel",
     "Zeichen",
     "Zertifikat",
+    "Zinsabschluss",
     "Zulassungsbescheinigung",
     "Zwischensumme",
     "Zürich",
@@ -185,11 +225,13 @@ DEFAULT_USER_WORDS_ENG: tuple[str, ...] = (
     "Attachment",
     "Authentication",
     "Authorization",
+    "BIC",
     "Balance",
     "Beneficiaries",
     "Beneficiary",
     "Certificate",
     "Claimant",
+    "Closing",
     "Collateral",
     "Compliance",
     "Confidential",
@@ -197,12 +239,15 @@ DEFAULT_USER_WORDS_ENG: tuple[str, ...] = (
     "Consignment",
     "Contract",
     "Coverage",
+    "Credit",
     "Currency",
     "Customs",
+    "Debit",
     "Deductible",
     "Deduction",
     "Delivery",
     "Deployment",
+    "Deposit",
     "Depreciation",
     "Documentation",
     "Environment",
@@ -216,13 +261,17 @@ DEFAULT_USER_WORDS_ENG: tuple[str, ...] = (
     "Interest",
     "Invoice",
     "Jurisdiction",
+    "Ledger",
     "Liability",
     "Maintenance",
     "Maturity",
     "Mortgage",
+    "Opening",
+    "Overdraft",
     "PDF/A",
     "Payment",
     "Policyholder",
+    "Posting",
     "Premium",
     "Principal",
     "Procurement",
@@ -233,6 +282,7 @@ DEFAULT_USER_WORDS_ENG: tuple[str, ...] = (
     "Reimbursement",
     "Remittance",
     "Repository",
+    "SEPA",
     "SHA-256",
     "SWIFT",
     "Schedule",
@@ -244,26 +294,35 @@ DEFAULT_USER_WORDS_ENG: tuple[str, ...] = (
     "Summary",
     "Tariff",
     "Transaction",
+    "Transfer",
     "Troubleshooting",
     "UTF-8",
     "UUID",
+    "Value",
     "Verification",
     "Warranty",
+    "Withdrawal",
     "Withholding",
 )
 
 DEFAULT_OCR_PATTERNS: tuple[str, ...] = (
-    # German and ISO date patterns
+    # German and ISO date patterns (including short booking dates DD.MM.)
     r"\d\d.\d\d.\d\d\d\d",
+    r"\d\d.\d\d.\d\d",
     r"\d\d\d\d-\d\d-\d\d",
     r"\d\d/\d\d/\d\d\d\d",
-    # Postal codes and formatted monetary amounts
+    # Postal codes and German/EU formatted monetary amounts (including trailing sign)
     r"\d\d\d\d\d",
     r"\d+,\d\d",
+    r"\d+,\d\d-",
+    r"\d.\d\d\d,\d\d",
+    r"\d.\d\d\d,\d\d-",
+    r"\d\d.\d\d\d,\d\d",
     r"\d+.\d\d",
-    # European IBAN / reference prefixes
+    # European IBAN / reference prefixes and 4-digit IBAN groups
     r"DE\d\d",
     r"\A\A\d\d",
+    r"\d\d\d\d",
 )
 
 BASE_TESSERACT_CONFIG_PAIRS: tuple[tuple[str, str], ...] = (
@@ -273,7 +332,18 @@ BASE_TESSERACT_CONFIG_PAIRS: tuple[tuple[str, str], ...] = (
 )
 
 PROFILE_TESSERACT_OVERRIDES: dict[str, tuple[tuple[str, str], ...]] = {
+    "auto-smart": (),
     "universal": (),
+    "bank-monospace": (
+        # Preserve tabular spacing and disable DAWG over-correction so IBANs,
+        # currency amounts, dates, and uppercase bank abbreviations stay literal.
+        ("preserve_interword_spaces", "1"),
+        ("load_system_dawg", "0"),
+        ("load_freq_dawg", "0"),
+        ("tessedit_enable_dict_correction", "0"),
+        ("language_model_penalty_non_dict_word", "0.05"),
+        ("language_model_penalty_non_freq_dict_word", "0.05"),
+    ),
     "poor-scan": (("textord_heavy_nr", "1"),),
     "photo-capture": (("textord_heavy_nr", "1"),),
     "tables-forms": (("preserve_interword_spaces", "1"),),
@@ -284,16 +354,144 @@ PROFILE_TESSERACT_OVERRIDES: dict[str, tuple[tuple[str, str], ...]] = {
 WORD_TOKEN_PATTERN = re.compile(r"[A-Za-zÄÖÜäöüß]{3,}")
 SAFE_PRESET_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,48}$")
 
+# Financial / bank statement structure patterns
+IBAN_CANDIDATE_PATTERN = re.compile(
+    r"\b([A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){2,7}(?:[ ]?[A-Z0-9]{1,3})?)\b"
+)
+CLEAN_AMOUNT_PATTERN = re.compile(
+    r"(?:(?<!\d)[+-]?\d{1,3}(?:\.\d{3})*,\d{2}(?:\s?[-+SH€])?(?!\d))"
+    r"|(?:(?<!\d)[+-]?\d+,\d{2}(?:\s?[-+SH€])?(?!\d))"
+)
+CLEAN_DATE_PATTERN = re.compile(
+    r"\b(?:0[1-9]|[12]\d|3[01])\.(?:0[1-9]|1[0-2])\.(?:\d{2}|\d{4})\b"
+    r"|\b\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])\b"
+)
+# Classic monospace OCR confusion inside numeric/currency/date/IBAN contexts:
+# e.g. `1.2O4,56`, `45,8O-`, `12.O4.2026`, `DE89 37O4 0044`, `l23,45`
+SUSPICIOUS_NUMERIC_PATTERN = re.compile(
+    r"\b(?:"
+    r"[0-9lI]{1,3}(?:\.[0-9OolIS]{3})*,[0-9OolIS]{2}[-+]?"
+    r"|[0-9OolI]{2}\.[0-9OolI]{2}\.[0-9OolI]{2,4}"
+    r"|[A-Z]{2}[0-9OolI]{2}(?:[ ]?[0-9A-Za-z]{4}){2,6}"
+    r")\b"
+)
+MONOSPACE_CONFUSION_LETTERS = frozenset("OolI")
+
+
+@dataclass(frozen=True)
+class FinancialQualityReport:
+    """Structured financial and numeric OCR integrity metrics (IBAN, amounts, dates)."""
+
+    valid_ibans: int
+    invalid_ibans: int
+    currency_amounts: int
+    dates_found: int
+    suspicious_numeric_tokens: tuple[str, ...]
+    is_financial_document: bool
+    integrity_percent: float
+
 
 @dataclass(frozen=True)
 class DictionaryReport:
-    """Post-OCR dictionary verification metrics against system + user wordlists."""
+    """Post-OCR dictionary and financial verification metrics."""
 
     total_words: int
     matched_words: int
     coverage_percent: float
     dictionaries_used: tuple[str, ...]
     unknown_sample: tuple[str, ...]
+    financial: Optional[FinancialQualityReport] = None
+
+
+def is_valid_iban(iban_candidate: str) -> bool:
+    """Validate an IBAN string using the official ISO 13616 Modulo-97 checksum."""
+    compact = re.sub(r"\s+", "", iban_candidate).upper()
+    if not (15 <= len(compact) <= 34):
+        return False
+    if not re.match(r"^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$", compact):
+        return False
+    if compact.startswith("DE") and len(compact) != 22:
+        return False
+
+    rearranged = compact[4:] + compact[:4]
+    remainder = 0
+    for char in rearranged:
+        if char.isdigit():
+            remainder = (remainder * 10 + int(char)) % 97
+        else:
+            numeric = ord(char) - 55  # A=10 .. Z=35
+            remainder = (remainder * 100 + numeric) % 97
+    return remainder == 1
+
+
+def evaluate_financial_ocr_quality(text: str) -> FinancialQualityReport:
+    """Inspect OCR text for valid IBANs, dates, amounts, and monospace digit confusions."""
+    valid_ibans = 0
+    invalid_ibans = 0
+    seen_ibans: set[str] = set()
+
+    for match in IBAN_CANDIDATE_PATTERN.finditer(text):
+        raw = match.group(1)
+        compact = re.sub(r"\s+", "", raw)
+        if len(compact) < 15 or compact in seen_ibans:
+            continue
+        seen_ibans.add(compact)
+        if is_valid_iban(compact):
+            valid_ibans += 1
+        else:
+            invalid_ibans += 1
+
+    amounts = CLEAN_AMOUNT_PATTERN.findall(text)
+    dates = CLEAN_DATE_PATTERN.findall(text)
+
+    suspicious: list[str] = []
+    seen_suspicious: set[str] = set()
+    for match in SUSPICIOUS_NUMERIC_PATTERN.finditer(text):
+        token = match.group(0)
+        compact = re.sub(r"\s+", "", token)
+        # Skip genuine valid IBANs or clean pure-digit dates/amounts
+        if is_valid_iban(compact):
+            continue
+        has_digit = any(ch.isdigit() for ch in token)
+        if not has_digit:
+            continue
+
+        # Check for O/o/l/I confusion inside numeric body (after 2-letter country prefix if IBAN-like)
+        numeric_body = token[2:] if re.match(r"^[A-Z]{2}[0-9OolI]{2}", token) else token
+        if any(ch in MONOSPACE_CONFUSION_LETTERS for ch in numeric_body):
+            if token not in seen_suspicious:
+                seen_suspicious.add(token)
+                suspicious.append(token)
+
+    total_clean_signals = valid_ibans + len(amounts) + len(dates)
+    total_bad_signals = invalid_ibans + len(suspicious)
+    is_financial = (
+        (valid_ibans + invalid_ibans) >= 1
+        or (len(amounts) >= 3 and len(dates) >= 2)
+        or (len(amounts) >= 4)
+        or (total_bad_signals >= 1 and total_clean_signals >= 2)
+    )
+
+    denominator = total_clean_signals + total_bad_signals
+    if denominator == 0:
+        integrity_percent = 100.0
+    else:
+        # Weight IBAN failures and corrupted amounts strongly so Pass 2 triggers reliably
+        weighted_errors = invalid_ibans * 2 + len(suspicious) * 2
+        weighted_total = total_clean_signals + weighted_errors
+        integrity_percent = round(
+            max(0.0, (total_clean_signals / max(1, weighted_total)) * 100.0), 1
+        )
+
+    return FinancialQualityReport(
+        valid_ibans=valid_ibans,
+        invalid_ibans=invalid_ibans,
+        currency_amounts=len(amounts),
+        dates_found=len(dates),
+        suspicious_numeric_tokens=tuple(suspicious[:10]),
+        is_financial_document=is_financial,
+        integrity_percent=integrity_percent,
+    )
 
 
 def get_config_root() -> Path:
@@ -340,7 +538,7 @@ def ensure_user_dictionaries(
     if not deu_path.exists():
         deu_content = (
             "# MintOCR Workbench — German User Dictionary (one word per line)\n"
-            "# Add custom proper nouns, technical compounds, or abbreviations below.\n"
+            "# Add custom proper nouns, banking terms, or abbreviations below.\n"
             + "\n".join(DEFAULT_USER_WORDS_DEU)
             + "\n"
         )
@@ -468,7 +666,9 @@ def build_active_user_words_file(
 
     output_path = target_dir / "active-user-words.txt"
     temp_path = target_dir / ".active-user-words.txt.tmp"
-    temp_path.write_text("\n".join(ordered_words) + ("\n" if ordered_words else ""), encoding="utf-8")
+    temp_path.write_text(
+        "\n".join(ordered_words) + ("\n" if ordered_words else ""), encoding="utf-8"
+    )
     temp_path.replace(output_path)
     return output_path, len(ordered_words)
 
@@ -497,27 +697,31 @@ def write_tesseract_config_file(
     cfg_path = get_tesseract_config_path(preset_id, config_dir=config_dir)
     cfg_path.parent.mkdir(parents=True, exist_ok=True)
 
-    pairs: list[tuple[str, str]] = list(BASE_TESSERACT_CONFIG_PAIRS)
-    pairs.extend(PROFILE_TESSERACT_OVERRIDES.get(preset_id, ()))
+    # Apply profile overrides cleanly so keys like load_system_dawg never duplicate.
+    merged_pairs: dict[str, str] = dict(BASE_TESSERACT_CONFIG_PAIRS)
+    for key, value in PROFILE_TESSERACT_OVERRIDES.get(preset_id, ()):
+        merged_pairs[key] = value
 
     if use_dictionaries:
         dict_files = ensure_user_dictionaries(dictionaries_dir)
-        active_words_path, _word_count = build_active_user_words_file(
-            languages,
-            use_system_dictionaries=use_system_dictionaries,
-            dictionaries_dir=dictionaries_dir,
-            system_dictionaries=system_dictionaries,
-        )
-        # Tesseract's config parser splits key/value on whitespace; only emit paths without spaces.
-        if " " not in str(active_words_path):
-            pairs.append(("user_words_file", str(active_words_path)))
+        # For bank-monospace, keep user_patterns_file (dates/amounts/IBAN shapes) active
+        # while avoiding large dictionary forcing that can distort codes/abbreviations.
+        if preset_id != "bank-monospace":
+            active_words_path, _word_count = build_active_user_words_file(
+                languages,
+                use_system_dictionaries=use_system_dictionaries,
+                dictionaries_dir=dictionaries_dir,
+                system_dictionaries=system_dictionaries,
+            )
+            if " " not in str(active_words_path):
+                merged_pairs["user_words_file"] = str(active_words_path)
         patterns_path = dict_files["patterns"]
         if " " not in str(patterns_path):
-            pairs.append(("user_patterns_file", str(patterns_path)))
+            merged_pairs["user_patterns_file"] = str(patterns_path)
 
     lines = [
         f"# MintOCR Workbench profile-specific Tesseract config ({preset_id})",
-        *(f"{key} {value}" for key, value in pairs),
+        *(f"{key} {value}" for key, value in merged_pairs.items()),
         "",
     ]
     temp_path = cfg_path.parent / f".{cfg_path.name}.tmp"
@@ -534,7 +738,7 @@ def evaluate_text_dictionary_coverage(
     system_dictionaries: Optional[Mapping[str, Path]] = None,
     max_unknown_sample: int = 12,
 ) -> DictionaryReport:
-    """Score recognized OCR text against full APT system wordlists + user DE/EN dictionaries."""
+    """Score recognized OCR text against DE/EN wordlists and financial/IBAN integrity."""
     target_dir = dictionaries_dir if dictionaries_dir is not None else get_dictionaries_dir()
     ensure_user_dictionaries(target_dir)
 
@@ -562,6 +766,7 @@ def evaluate_text_dictionary_coverage(
             for word in _read_clean_wordlist(sys_path):
                 known_words.add(word.lower())
 
+    financial_report = evaluate_financial_ocr_quality(text)
     tokens = WORD_TOKEN_PATTERN.findall(text)
     if not tokens:
         return DictionaryReport(
@@ -570,6 +775,7 @@ def evaluate_text_dictionary_coverage(
             coverage_percent=100.0,
             dictionaries_used=tuple(dictionaries_used),
             unknown_sample=(),
+            financial=financial_report,
         )
 
     matched = 0
@@ -588,4 +794,5 @@ def evaluate_text_dictionary_coverage(
         coverage_percent=coverage,
         dictionaries_used=tuple(dictionaries_used),
         unknown_sample=top_unknown,
+        financial=financial_report,
     )

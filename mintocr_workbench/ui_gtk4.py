@@ -123,14 +123,18 @@ class MintOcrGtk4Window(Adw.ApplicationWindow):
         dict_row.append(open_dict_button)
         content_box.append(dict_row)
 
-        plugin_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-        self.plugin_contrast_check = Gtk.CheckButton(label="Pillow contrast/gamma")
-        self.plugin_highlighter_check = Gtk.CheckButton(label="Suppress highlighters/stamps")
-        self.quality_fallback_check = Gtk.CheckButton(label="Auto two-pass fallback (<75%)")
+        plugin_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        self.plugin_contrast_check = Gtk.CheckButton(label="Contrast/gamma")
+        self.plugin_highlighter_check = Gtk.CheckButton(label="Suppress highlighters")
+        self.plugin_flatten_check = Gtk.CheckButton(label="Flatten zebra/shadows")
+        self.plugin_thicken_check = Gtk.CheckButton(label="Reinforce monospace")
+        self.quality_fallback_check = Gtk.CheckButton(label="Two-pass fallback")
         self.quality_fallback_check.set_active(True)
         for toggle in (
             self.plugin_contrast_check,
             self.plugin_highlighter_check,
+            self.plugin_flatten_check,
+            self.plugin_thicken_check,
             self.quality_fallback_check,
         ):
             toggle.connect("toggled", self._on_plugin_or_fallback_toggled)
@@ -159,13 +163,15 @@ class MintOcrGtk4Window(Adw.ApplicationWindow):
         self.status_label = Gtk.Label(xalign=0.0, label="Ready (Drop PDF files or click Add PDFs)")
         content_box.append(self.status_label)
 
-        self._apply_preset("universal")
+        self._apply_preset("auto-smart")
 
     def _apply_preset(self, preset_id: str) -> None:
         preset = self.presets[preset_id]
         use_profile_cfg = self.tesseract_config_check.get_active()
         self.plugin_contrast_check.set_active(preset.config.plugin_enhance_contrast)
         self.plugin_highlighter_check.set_active(preset.config.plugin_suppress_highlighter)
+        self.plugin_flatten_check.set_active(preset.config.plugin_flatten_background)
+        self.plugin_thicken_check.set_active(preset.config.plugin_thicken_strokes)
         self.quality_fallback_check.set_active(preset.config.enable_quality_fallback)
         self.config = replace(
             preset.config,
@@ -210,6 +216,8 @@ class MintOcrGtk4Window(Adw.ApplicationWindow):
             self.config,
             plugin_enhance_contrast=self.plugin_contrast_check.get_active(),
             plugin_suppress_highlighter=self.plugin_highlighter_check.get_active(),
+            plugin_flatten_background=self.plugin_flatten_check.get_active(),
+            plugin_thicken_strokes=self.plugin_thicken_check.get_active(),
             enable_quality_fallback=self.quality_fallback_check.get_active(),
         )
         self._refresh_command_preview()

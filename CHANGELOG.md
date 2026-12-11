@@ -5,6 +5,18 @@ All notable changes to **MintOCR Workbench** are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project strictly adheres to [Semantic Versioning 2.0.0](https://semver.org/).
 
+## [0.5.0] - 2026-12-11
+
+### Added
+
+- **Auto-Smart Per-Page Auto-Detect (`auto-smart`, new default preset):** Inspects **every page** of single-page or mixed multi-page PDFs (`mintocr_workbench/classifier.py`) using already-installed Ghostscript, Pillow, and a fast Tesseract probe (zero new APT packages). Groups consecutive pages sharing the same detected template into minimal contiguous `PageRun` slices, processes each slice with its optimal specialized preset (auto-preferring installed `tessdata_best`), and merges mixed documents back in exact page order via `pikepdf` (with Ghostscript fallback).
+- **Bank Statements & Monospace Preset (`bank-monospace`):** Available both as an Auto-Smart target and as a directly selectable preset tuned for Monotype, Courier, OCR-B, and dot-matrix statements: 450 DPI oversampling, `PSM 6`, `preserve_interword_spaces 1`, disabled DAWG over-correction (`load_system_dawg 0`, `load_freq_dawg 0`, `tessedit_enable_dict_correction 0`), and no destructive `unpaper` noise filter so decimal dots, commas, and minus signs remain intact.
+- **Extended Pillow Preprocessing Plugin (`mintocr_workbench/ocrmypdf_plugin.py`):**
+  - `--mintocr-flatten-background`: C-speed flat-field background normalization removing grey zebra table rows, light watermarks, and uneven shadows on the temporary OCR image only.
+  - `--mintocr-thicken-strokes`: Gentle morphological stroke blend (`MinFilter(3)` + `Image.blend`) reinforcing thin Monotype/Courier/dot-matrix stems before binarization.
+- **Financial & IBAN Mod-97 Quality Verification (`mintocr_workbench/dictionaries.py`):** Expanded DE/EN banking dictionary terms and patterns plus ISO 13616 Modulo-97 IBAN validation and monospace digit/letter confusion detection (`1.2O4,56`, `DE00...`) integrated into the two-pass quality fallback and `--check-dictionary`.
+- **CLI Page Analyzer:** Added `mintocr-workbench --analyze-pdf <file.pdf>` to inspect per-page Auto-Smart routing from the terminal.
+
 ## [0.4.0] - 2026-12-11
 
 ### Added

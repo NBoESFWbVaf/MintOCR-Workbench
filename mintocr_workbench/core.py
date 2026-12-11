@@ -22,6 +22,11 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Callable, Optional, Sequence
 
+from mintocr_workbench.classifier import (
+    classify_pdf_document,
+    merge_pdf_files,
+    split_pdf_page_range,
+)
 from mintocr_workbench.dictionaries import (
     DictionaryReport,
     evaluate_text_dictionary_coverage,
@@ -142,7 +147,7 @@ def download_tessdata_best(
 
         request = urllib.request.Request(
             url,
-            headers={"User-Agent": "MintOCR-Workbench/0.4.0"},
+            headers={"User-Agent": "MintOCR-Workbench/0.5.0"},
         )
         try:
             with urllib.request.urlopen(request, timeout=timeout_seconds) as response:
@@ -223,6 +228,9 @@ class OcrPipelineConfig:
     use_system_dictionaries: bool = True
     plugin_enhance_contrast: bool = False
     plugin_suppress_highlighter: bool = False
+    plugin_flatten_background: bool = False
+    plugin_thicken_strokes: bool = False
+    auto_detect_per_page: bool = False
     enable_quality_fallback: bool = True
     quality_fallback_threshold: float = 75.0
     oversample_dpi: int = 300
@@ -290,9 +298,74 @@ def default_worker_jobs() -> int:
 
 
 def get_builtin_presets() -> dict[str, OptimizationPreset]:
-    """Return all six accuracy-tuned OCRmyPDF optimization presets."""
+    """Return all eight accuracy-tuned OCRmyPDF optimization presets."""
     worker_jobs = default_worker_jobs()
     presets = [
+        OptimizationPreset(
+            preset_id="auto-smart",
+            title="Auto-Smart (Per-Page Auto-Detect)",
+            summary=(
+                "Inspects EVERY page of mixed PDFs and automatically routes each "
+                "page range to Bank/Monospace, Photo Capture, Poor Scan, Tables, "
+                "or Universal Adaptive — combining Pillow filters, tessdata_best, "
+                "and IBAN/dictionary two-pass fallback."
+            ),
+            config=OcrPipelineConfig(
+                preset_id="auto-smart",
+                languages=["deu", "eng"],
+                auto_detect_per_page=True,
+                enable_quality_fallback=True,
+                oversample_dpi=300,
+                deskew=True,
+                rotate_pages=True,
+                rotate_pages_threshold=10.0,
+                clean=True,
+                clean_final=False,
+                remove_background=False,
+                unpaper_args="",
+                tesseract_oem=1,
+                tesseract_psm=3,
+                tesseract_thresholding="adaptive-otsu",
+                output_type="pdfa-2",
+                optimize_level=1,
+                text_strategy="default",
+                jobs=worker_jobs,
+            ),
+        ),
+        OptimizationPreset(
+            preset_id="bank-monospace",
+            title="Bank Statements & Monospace",
+            summary=(
+                "Specialized for Monotype/Courier/dot-matrix bank statements: "
+                "450 DPI, PSM 6, disabled DAWG over-correction, decimal-safe "
+                "(no unpaper noise wipe), zebra-row flattening, subtle stroke "
+                "reinforcement, and IBAN Mod-97 quality verification."
+            ),
+            config=OcrPipelineConfig(
+                preset_id="bank-monospace",
+                languages=["deu", "eng"],
+                plugin_flatten_background=True,
+                plugin_thicken_strokes=True,
+                plugin_enhance_contrast=True,
+                plugin_suppress_highlighter=False,
+                enable_quality_fallback=True,
+                oversample_dpi=450,
+                deskew=True,
+                rotate_pages=True,
+                rotate_pages_threshold=10.0,
+                clean=False,
+                clean_final=False,
+                remove_background=False,
+                unpaper_args="",
+                tesseract_oem=1,
+                tesseract_psm=6,
+                tesseract_thresholding="adaptive-otsu",
+                output_type="pdfa-2",
+                optimize_level=1,
+                text_strategy="default",
+                jobs=worker_jobs,
+            ),
+        ),
         OptimizationPreset(
             preset_id="universal",
             title="Universal Adaptive",
@@ -632,15 +705,19 @@ def validate_pipeline_config(
 
     if capabilities is not None:
         if (
-            config.plugin_enhance_contrast or config.plugin_suppress_highlighter
+            config.plugin_enhance_contrast
+            or config.plugin_suppress_highlighter
+            or config.plugin_flatten_background
+            or config.plugin_thicken_strokes
+            or config.auto_detect_per_page
         ) and not capabilities.has_pillow:
             issues.append(
                 ValidationIssue(
                     severity="warning",
                     code="PILLOW_NOT_INSTALLED",
                     message=(
-                        "python3-pil (Pillow) is not installed; preprocessing plugin "
-                        "options will be omitted until `sudo apt install python3-pil` is run."
+                        "python3-pil (Pillow) is not installed; Auto-Smart page analysis "
+                        "and preprocessing plugin options require `sudo apt install python3-pil`."
                     ),
                 )
             )
@@ -789,7 +866,10 @@ def build_ocrmypdf_command(
     command: list[str] = [binary]
 
     use_plugin = (
-        config.plugin_enhance_contrast or config.plugin_suppress_highlighter
+        config.plugin_enhance_contrast
+        or config.plugin_suppress_highlighter
+        or config.plugin_flatten_background
+        or config.plugin_thicken_strokes
     ) and (capabilities is None or capabilities.has_pillow)
     if use_plugin:
         command.extend(["--plugin", str(get_plugin_file_path())])
@@ -797,6 +877,10 @@ def build_ocrmypdf_command(
             command.append("--mintocr-enhance-contrast")
         if config.plugin_suppress_highlighter:
             command.append("--mintocr-suppress-highlighter")
+        if config.plugin_flatten_background:
+            command.append("--mintocr-flatten-background")
+        if config.plugin_thicken_strokes:
+            command.append("--mintocr-thicken-strokes")
 
     if config.languages:
         command.extend(["-l", "+".join(config.languages)])
@@ -887,17 +971,51 @@ def should_trigger_quality_fallback(
     threshold_percent: float = 75.0,
     min_words: int = DEFAULT_QUALITY_FALLBACK_MIN_WORDS,
 ) -> bool:
-    """Return True when Pass 1 dictionary coverage is below threshold or empty."""
+    """Return True when Pass 1 dictionary or financial/IBAN quality is below threshold."""
+    financial = report.financial
+    if financial is not None and financial.is_financial_document:
+        if (
+            financial.invalid_ibans > 0
+            or len(financial.suspicious_numeric_tokens) > 0
+            or financial.integrity_percent < 85.0
+        ):
+            return True
     if report.total_words == 0:
+        if financial is not None and financial.is_financial_document and financial.integrity_percent >= 85.0:
+            return False
         return True
     return report.total_words >= min_words and report.coverage_percent < threshold_percent
 
 
 def build_quality_fallback_config(config: OcrPipelineConfig) -> OcrPipelineConfig:
     """Construct the escalated Pass 2 configuration for low-quality documents."""
+    if config.preset_id == "bank-monospace":
+        return replace(
+            config,
+            preset_id="bank-monospace",
+            auto_detect_per_page=False,
+            oversample_dpi=max(config.oversample_dpi, 500),
+            deskew=True,
+            rotate_pages=True,
+            rotate_pages_threshold=6.0,
+            clean=False,
+            clean_final=False,
+            tesseract_psm=6,
+            tesseract_thresholding="sauvola",
+            text_strategy="force-ocr",
+            use_tesseract_config=True,
+            use_dictionaries=True,
+            use_system_dictionaries=True,
+            plugin_flatten_background=True,
+            plugin_thicken_strokes=True,
+            plugin_enhance_contrast=True,
+            enable_quality_fallback=False,
+        )
+
     return replace(
         config,
         preset_id="poor-scan",
+        auto_detect_per_page=False,
         oversample_dpi=max(config.oversample_dpi, 400),
         deskew=True,
         rotate_pages=True,
@@ -911,6 +1029,7 @@ def build_quality_fallback_config(config: OcrPipelineConfig) -> OcrPipelineConfi
         use_system_dictionaries=True,
         plugin_enhance_contrast=True,
         plugin_suppress_highlighter=True,
+        plugin_flatten_background=True,
         enable_quality_fallback=False,
     )
 
@@ -919,7 +1038,24 @@ def is_fallback_result_better(
     pass1_report: DictionaryReport,
     pass2_report: DictionaryReport,
 ) -> bool:
-    """Return True strictly when Pass 2 measurably improves dictionary-verified text."""
+    """Return True strictly when Pass 2 measurably improves dictionary or IBAN/numeric quality."""
+    f1 = pass1_report.financial
+    f2 = pass2_report.financial
+    if f1 is not None and f2 is not None and (f1.is_financial_document or f2.is_financial_document):
+        err1 = f1.invalid_ibans + len(f1.suspicious_numeric_tokens)
+        err2 = f2.invalid_ibans + len(f2.suspicious_numeric_tokens)
+        if f2.valid_ibans > f1.valid_ibans and err2 <= err1:
+            return True
+        if err2 < err1 and f2.integrity_percent > f1.integrity_percent:
+            return True
+        if (
+            f2.integrity_percent > f1.integrity_percent
+            and pass2_report.coverage_percent >= pass1_report.coverage_percent - 3.0
+        ):
+            return True
+        if err2 > err1 and f2.integrity_percent < f1.integrity_percent:
+            return False
+
     if pass2_report.total_words == 0:
         return False
     if pass1_report.total_words == 0:
@@ -935,6 +1071,53 @@ def is_fallback_result_better(
     ):
         return True
     return False
+
+
+def build_routed_preset_config(
+    base_config: OcrPipelineConfig,
+    detected_preset_id: str,
+    capabilities: Optional[SystemCapabilities] = None,
+) -> OcrPipelineConfig:
+    """Build an execution config for an Auto-Smart page run while honoring user output prefs."""
+    presets = get_builtin_presets()
+    target_preset = presets.get(detected_preset_id, presets["universal"]).config
+
+    # Auto-prefer tessdata_best whenever models are installed for active languages
+    prefer_best = base_config.use_tessdata_best
+    if capabilities is not None and capabilities.best_languages:
+        if any(lang in capabilities.best_languages for lang in base_config.languages):
+            prefer_best = True
+
+    # Respect explicit user overrides like force-ocr or skip-text; otherwise use preset default
+    text_strategy = (
+        base_config.text_strategy
+        if base_config.text_strategy != "default"
+        else target_preset.text_strategy
+    )
+    if text_strategy == "redo-ocr" and (
+        target_preset.deskew or target_preset.clean or target_preset.remove_background
+    ):
+        text_strategy = "force-ocr"
+
+    return replace(
+        target_preset,
+        auto_detect_per_page=False,
+        languages=list(base_config.languages),
+        use_tessdata_best=prefer_best,
+        use_tesseract_config=base_config.use_tesseract_config,
+        use_dictionaries=base_config.use_dictionaries,
+        use_system_dictionaries=base_config.use_system_dictionaries,
+        enable_quality_fallback=base_config.enable_quality_fallback,
+        quality_fallback_threshold=base_config.quality_fallback_threshold,
+        output_type=base_config.output_type,
+        optimize_level=base_config.optimize_level,
+        jbig2_lossy=base_config.jbig2_lossy,
+        fast_web_view=base_config.fast_web_view,
+        text_strategy=text_strategy,
+        jobs=base_config.jobs,
+        write_sidecar_text=base_config.write_sidecar_text,
+        output_suffix=base_config.output_suffix,
+    )
 
 
 def _execute_single_ocrmypdf_pass(
@@ -1021,7 +1204,7 @@ def _execute_single_ocrmypdf_pass(
     )
 
 
-def run_ocrmypdf_job(
+def _run_standard_job_with_fallback(
     input_path: Path,
     output_path: Path,
     config: OcrPipelineConfig,
@@ -1029,7 +1212,7 @@ def run_ocrmypdf_job(
     cancel_event: Optional[threading.Event] = None,
     on_log_line: Optional[Callable[[str], None]] = None,
 ) -> JobResult:
-    """Execute an OCRmyPDF job with optional two-pass dictionary quality fallback."""
+    """Execute an OCRmyPDF job with optional two-pass dictionary + IBAN quality fallback."""
     extra_logs: list[str] = []
 
     def emit(message: str) -> None:
@@ -1073,18 +1256,36 @@ def run_ocrmypdf_job(
             f"[DICT] Pass 1 dictionary match: {pass1_report.coverage_percent:.1f}% "
             f"({pass1_report.matched_words}/{pass1_report.total_words} words via {sources})"
         )
+        if pass1_report.financial and pass1_report.financial.is_financial_document:
+            fin = pass1_report.financial
+            emit(
+                f"[BANK] Financial check: {fin.integrity_percent:.1f}% integrity "
+                f"(valid IBANs: {fin.valid_ibans}, invalid IBANs: {fin.invalid_ibans}, "
+                f"amounts: {fin.currency_amounts}, dates: {fin.dates_found})"
+            )
+            if fin.suspicious_numeric_tokens:
+                emit(
+                    f"[BANK] Suspicious numeric OCR tokens: "
+                    f"{', '.join(fin.suspicious_numeric_tokens[:6])}"
+                )
         if pass1_report.unknown_sample:
             emit(f"[DICT] Top unrecognized tokens: {', '.join(pass1_report.unknown_sample[:8])}")
 
         if config.enable_quality_fallback and should_trigger_quality_fallback(
             pass1_report, threshold_percent=config.quality_fallback_threshold
         ):
-            emit(
-                f"[FALLBACK] Pass 1 coverage ({pass1_report.coverage_percent:.1f}%) below "
-                f"{config.quality_fallback_threshold:.0f}% threshold. Retrying Pass 2 "
-                "(400 DPI, Sauvola, Pillow plugin, --force-ocr)..."
-            )
             fallback_config = build_quality_fallback_config(config)
+            emit(
+                f"[FALLBACK] Pass 1 quality below threshold "
+                f"(dict {pass1_report.coverage_percent:.1f}%"
+                + (
+                    f", financial {pass1_report.financial.integrity_percent:.1f}%"
+                    if pass1_report.financial and pass1_report.financial.is_financial_document
+                    else ""
+                )
+                + f"). Retrying Pass 2 ({fallback_config.preset_id}, "
+                f"{fallback_config.oversample_dpi} DPI, Sauvola, Pillow plugin, --force-ocr)..."
+            )
             fallback_pdf = temp_dir / "pass2.pdf"
             fallback_sidecar = temp_dir / "pass2.txt"
             pass2_result = _execute_single_ocrmypdf_pass(
@@ -1110,6 +1311,12 @@ def run_ocrmypdf_job(
                     f"[FALLBACK] Pass 2 dictionary match: {pass2_report.coverage_percent:.1f}% "
                     f"({pass2_report.matched_words}/{pass2_report.total_words} words)"
                 )
+                if pass2_report.financial and pass2_report.financial.is_financial_document:
+                    fin2 = pass2_report.financial
+                    emit(
+                        f"[FALLBACK] Pass 2 financial integrity: {fin2.integrity_percent:.1f}% "
+                        f"(valid IBANs: {fin2.valid_ibans}, invalid IBANs: {fin2.invalid_ibans})"
+                    )
                 if is_fallback_result_better(pass1_report, pass2_report):
                     shutil.move(str(fallback_pdf), str(output_path))
                     if persistent_sidecar is not None:
@@ -1120,7 +1327,9 @@ def run_ocrmypdf_job(
                         "Kept Pass 2 output."
                     )
                     combined_log = "\n".join(
-                        chunk for chunk in (pass1_result.log_output, pass2_result.log_output, *extra_logs) if chunk
+                        chunk
+                        for chunk in (pass1_result.log_output, pass2_result.log_output, *extra_logs)
+                        if chunk
                     )
                     return JobResult(
                         input_path=input_path,
@@ -1147,3 +1356,185 @@ def run_ocrmypdf_job(
         log_output=combined_log,
         cancelled=pass1_result.cancelled,
     )
+
+
+def run_ocrmypdf_job(
+    input_path: Path,
+    output_path: Path,
+    config: OcrPipelineConfig,
+    capabilities: Optional[SystemCapabilities] = None,
+    cancel_event: Optional[threading.Event] = None,
+    on_log_line: Optional[Callable[[str], None]] = None,
+) -> JobResult:
+    """Execute OCRmyPDF with optional Auto-Smart per-page classification and routing."""
+    if not config.auto_detect_per_page:
+        return _run_standard_job_with_fallback(
+            input_path,
+            output_path,
+            config,
+            capabilities,
+            cancel_event=cancel_event,
+            on_log_line=on_log_line,
+        )
+
+    auto_logs: list[str] = []
+
+    def emit(message: str) -> None:
+        auto_logs.append(message)
+        if on_log_line:
+            on_log_line(message)
+
+    emit(f"[AUTO] Inspecting every page of {input_path.name}...")
+    probe_env = build_ocrmypdf_env(config, capabilities)
+    doc_cls = classify_pdf_document(
+        input_path,
+        config.languages,
+        tesseract_path=capabilities.tesseract_path if capabilities else None,
+        env=probe_env,
+        on_log_line=emit,
+    )
+
+    if not doc_cls.is_mixed:
+        target_id = doc_cls.primary_preset_id
+        emit(
+            f"[AUTO] Uniform document ({doc_cls.page_count} page(s)) -> "
+            f"routing to '{target_id}' preset."
+        )
+        routed_cfg = build_routed_preset_config(config, target_id, capabilities)
+        result = _run_standard_job_with_fallback(
+            input_path,
+            output_path,
+            routed_cfg,
+            capabilities,
+            cancel_event=cancel_event,
+            on_log_line=on_log_line,
+        )
+        combined = "\n".join(chunk for chunk in (*auto_logs, result.log_output) if chunk)
+        return JobResult(
+            input_path=result.input_path,
+            output_path=result.output_path,
+            return_code=result.return_code,
+            command=result.command,
+            log_output=combined,
+            cancelled=result.cancelled,
+        )
+
+    # Heterogeneous / mixed PDF: split into minimal contiguous page runs, OCR each with its
+    # optimal specialized pipeline, then merge back in exact original page order.
+    run_summary = ", ".join(f"{run.label}={run.preset_id}" for run in doc_cls.runs)
+    emit(
+        f"[AUTO] Mixed document ({doc_cls.page_count} pages across {len(doc_cls.runs)} runs): "
+        f"{run_summary}"
+    )
+
+    with tempfile.TemporaryDirectory(prefix="mintocr-mixed-") as temp_dir_str:
+        temp_dir = Path(temp_dir_str)
+        processed_slices: list[Path] = []
+        sidecar_chunks: list[str] = []
+        last_command: list[str] = []
+        slice_logs: list[str] = []
+
+        for idx, page_run in enumerate(doc_cls.runs, start=1):
+            if cancel_event and cancel_event.is_set():
+                return JobResult(
+                    input_path=input_path,
+                    output_path=output_path,
+                    return_code=130,
+                    command=last_command,
+                    log_output="\n".join((*auto_logs, *slice_logs, "[AUTO] Cancelled.")),
+                    cancelled=True,
+                )
+
+            slice_in = temp_dir / f"slice_{idx:03d}_in.pdf"
+            slice_out = temp_dir / f"slice_{idx:03d}_out.pdf"
+            if not split_pdf_page_range(
+                input_path, slice_in, page_run.start_page, page_run.end_page
+            ):
+                emit(
+                    f"[AUTO] PDF splitter unavailable for {page_run.label}; "
+                    "falling back to whole-document dominant preset."
+                )
+                dominant = (
+                    "bank-monospace"
+                    if any(r.preset_id == "bank-monospace" for r in doc_cls.runs)
+                    else doc_cls.primary_preset_id
+                )
+                routed_cfg = build_routed_preset_config(config, dominant, capabilities)
+                fallback_res = _run_standard_job_with_fallback(
+                    input_path,
+                    output_path,
+                    routed_cfg,
+                    capabilities,
+                    cancel_event=cancel_event,
+                    on_log_line=on_log_line,
+                )
+                combined = "\n".join(
+                    chunk for chunk in (*auto_logs, fallback_res.log_output) if chunk
+                )
+                return JobResult(
+                    input_path=fallback_res.input_path,
+                    output_path=fallback_res.output_path,
+                    return_code=fallback_res.return_code,
+                    command=fallback_res.command,
+                    log_output=combined,
+                    cancelled=fallback_res.cancelled,
+                )
+
+            emit(
+                f"[AUTO] Processing {page_run.label} with '{page_run.preset_id}' "
+                f"({'; '.join(page_run.reasons)})..."
+            )
+            routed_cfg = build_routed_preset_config(config, page_run.preset_id, capabilities)
+            slice_res = _run_standard_job_with_fallback(
+                slice_in,
+                slice_out,
+                routed_cfg,
+                capabilities,
+                cancel_event=cancel_event,
+                on_log_line=on_log_line,
+            )
+            last_command = slice_res.command
+            slice_logs.append(slice_res.log_output)
+
+            if not slice_res.succeeded or not slice_out.is_file():
+                return JobResult(
+                    input_path=input_path,
+                    output_path=output_path,
+                    return_code=slice_res.return_code,
+                    command=last_command,
+                    log_output="\n".join((*auto_logs, *slice_logs)),
+                    cancelled=slice_res.cancelled,
+                )
+            processed_slices.append(slice_out)
+            if config.write_sidecar_text:
+                slice_txt = slice_out.with_suffix(".txt")
+                if slice_txt.is_file():
+                    sidecar_chunks.append(slice_txt.read_text(encoding="utf-8", errors="ignore"))
+
+        if not merge_pdf_files(processed_slices, output_path, metadata_source=input_path):
+            emit("[AUTO] Error: Failed to merge per-page OCR slices into output PDF.")
+            return JobResult(
+                input_path=input_path,
+                output_path=output_path,
+                return_code=1,
+                command=last_command,
+                log_output="\n".join((*auto_logs, *slice_logs)),
+                cancelled=False,
+            )
+
+        if config.write_sidecar_text and sidecar_chunks:
+            output_path.with_suffix(".txt").write_text(
+                "\n\f\n".join(sidecar_chunks), encoding="utf-8"
+            )
+
+        emit(
+            f"[AUTO] Merged {len(processed_slices)} specialized page runs into {output_path.name}."
+        )
+        return JobResult(
+            input_path=input_path,
+            output_path=output_path,
+            return_code=0,
+            command=last_command,
+            log_output="\n".join((*auto_logs, *slice_logs)),
+            cancelled=False,
+        )

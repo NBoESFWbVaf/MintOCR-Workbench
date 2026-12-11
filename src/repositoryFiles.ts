@@ -16,6 +16,7 @@ import contributingMd from '../CONTRIBUTING.md?raw';
 import licenseTxt from '../LICENSE?raw';
 
 import pkgInitPy from '../mintocr_workbench/__init__.py?raw';
+import pkgClassifierPy from '../mintocr_workbench/classifier.py?raw';
 import pkgCorePy from '../mintocr_workbench/core.py?raw';
 import pkgDictPy from '../mintocr_workbench/dictionaries.py?raw';
 import pkgPluginPy from '../mintocr_workbench/ocrmypdf_plugin.py?raw';
@@ -78,35 +79,42 @@ export const REPOSITORY_FILES: RepositoryFile[] = [
     path: 'mintocr_workbench/__init__.py',
     category: 'Core & Installer',
     language: 'python',
-    description: 'SemVer v0.4.0 package metadata and Freedesktop APP_ID',
+    description: 'SemVer v0.5.0 package metadata and Freedesktop APP_ID',
     content: pkgInitPy,
+  },
+  {
+    path: 'mintocr_workbench/classifier.py',
+    category: 'Core & Installer',
+    language: 'python',
+    description: 'Per-page document template classifier (bank/monospace, photos, scans, tables) and mixed-PDF page-run splitter/merger',
+    content: pkgClassifierPy,
   },
   {
     path: 'mintocr_workbench/core.py',
     category: 'Core & Installer',
     language: 'python',
-    description: 'Toolkit-independent OCR presets, tessdata_best manager, two-pass quality fallback, validator, and runner',
+    description: 'Toolkit-independent OCR presets (Auto-Smart default + Bank/Monospace), tessdata_best manager, two-pass IBAN/dict fallback, and runner',
     content: pkgCorePy,
   },
   {
     path: 'mintocr_workbench/dictionaries.py',
     category: 'Core & Installer',
     language: 'python',
-    description: 'Profile --tesseract-config generator, editable DE/EN user dictionaries, wngerman/wamerican enrichment, and sidecar scorer',
+    description: 'Profile --tesseract-config generator, DE/EN + banking dictionaries, and ISO 13616 IBAN Mod-97 & numeric integrity scorer',
     content: pkgDictPy,
   },
   {
     path: 'mintocr_workbench/ocrmypdf_plugin.py',
     category: 'Core & Installer',
     language: 'python',
-    description: 'Pillow OCRmyPDF filter_ocr_image plugin for HSV highlighter suppression and contrast/gamma normalization',
+    description: 'Pillow OCRmyPDF filter_ocr_image plugin: HSV highlighter removal, zebra/shadow flattening, monospace stroke reinforcement, and contrast/gamma',
     content: pkgPluginPy,
   },
   {
     path: 'mintocr_workbench/main.py',
     category: 'Core & Installer',
     language: 'python',
-    description: 'GTK3-first CLI entrypoint with --toolkit, --download-tessdata-best, --init-dictionaries, --check-dictionary, and --check-system',
+    description: 'GTK3-first CLI entrypoint with --toolkit, --analyze-pdf, --download-tessdata-best, --init-dictionaries, --check-dictionary, and --check-system',
     content: pkgMainPy,
   },
   {
@@ -191,7 +199,7 @@ export const REPOSITORY_FILES: RepositoryFile[] = [
     path: 'debian/changelog',
     category: 'Debian Packaging',
     language: 'text',
-    description: 'Debian package changelog for v0.4.0-1',
+    description: 'Debian package changelog for v0.5.0-1',
     content: debianChangelog,
   },
   {
@@ -283,7 +291,7 @@ export const REPOSITORY_FILES: RepositoryFile[] = [
     path: 'CHANGELOG.md',
     category: 'Docs & Governance',
     language: 'markdown',
-    description: 'Keep-a-Changelog + Semantic Versioning 2.0.0 history (v0.4.0)',
+    description: 'Keep-a-Changelog + Semantic Versioning 2.0.0 history (v0.5.0)',
     content: changelogMd,
   },
   {

@@ -9,12 +9,19 @@ import unittest
 from pathlib import Path
 
 from mintocr_workbench import APP_ID, __version__
+from mintocr_workbench.classifier import (
+    PageClassification,
+    PageImageMetrics,
+    classify_page_from_signals,
+    group_contiguous_page_runs,
+)
 from mintocr_workbench.core import (
     OcrPipelineConfig,
     SystemCapabilities,
     build_ocrmypdf_command,
     build_ocrmypdf_env,
     build_quality_fallback_config,
+    build_routed_preset_config,
     format_command_preview,
     get_builtin_presets,
     is_fallback_result_better,
@@ -28,12 +35,20 @@ from mintocr_workbench.core import (
 )
 from mintocr_workbench.dictionaries import (
     DictionaryReport,
+    FinancialQualityReport,
     build_active_user_words_file,
     ensure_user_dictionaries,
+    evaluate_financial_ocr_quality,
     evaluate_text_dictionary_coverage,
+    is_valid_iban,
     write_tesseract_config_file,
 )
-from mintocr_workbench.ocrmypdf_plugin import build_gamma_lut, preprocess_ocr_image
+from mintocr_workbench.ocrmypdf_plugin import (
+    build_gamma_lut,
+    flatten_zebra_and_shadows,
+    preprocess_ocr_image,
+    thicken_thin_strokes,
+)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -343,7 +358,218 @@ class TestCorePipeline(unittest.TestCase):
         self.assertEqual(escalated.text_strategy, "force-ocr")
         self.assertTrue(escalated.plugin_enhance_contrast)
         self.assertTrue(escalated.plugin_suppress_highlighter)
+        self.assertTrue(escalated.plugin_flatten_background)
         self.assertFalse(escalated.enable_quality_fallback)
+
+    def test_bank_monospace_preset_config_and_iban_financial_fallback(self) -> None:
+        presets = get_builtin_presets()
+        self.assertEqual(next(iter(presets.keys())), "auto-smart")
+        self.assertIn("bank-monospace", presets)
+
+        bank_cfg = presets["bank-monospace"].config
+        self.assertEqual(bank_cfg.oversample_dpi, 450)
+        self.assertEqual(bank_cfg.tesseract_psm, 6)
+        self.assertFalse(bank_cfg.clean)
+        self.assertTrue(bank_cfg.plugin_flatten_background)
+        self.assertTrue(bank_cfg.plugin_thicken_strokes)
+
+        cmd = build_ocrmypdf_command(Path("auszug.pdf"), Path("auszug_ocr.pdf"), bank_cfg)
+        self.assertIn("--mintocr-flatten-background", cmd)
+        self.assertIn("--mintocr-thicken-strokes", cmd)
+        self.assertNotIn("--clean", cmd)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg_path = write_tesseract_config_file(
+                "bank-monospace",
+                ["deu", "eng"],
+                config_dir=root / "cfgs",
+                dictionaries_dir=root / "dicts",
+                system_dictionaries={},
+            )
+            cfg_text = cfg_path.read_text(encoding="utf-8")
+            self.assertIn("preserve_interword_spaces 1", cfg_text)
+            self.assertIn("load_system_dawg 0", cfg_text)
+            self.assertIn("load_freq_dawg 0", cfg_text)
+            self.assertNotIn("load_system_dawg 1", cfg_text)
+            self.assertIn("user_patterns_file", cfg_text)
+
+        # ISO 13616 Mod-97 IBAN validation
+        self.assertTrue(is_valid_iban("DE89 3704 0044 0532 0130 00"))
+        self.assertFalse(is_valid_iban("DE00 3704 0044 0532 0130 00"))
+
+        corrupted_text = (
+            "Kontoauszug 01.04.2026 IBAN DE00 3704 0044 0532 0130 00 "
+            "Saldo 1.2O4,56- 12.04.2026 Lastschrift 45,8O-"
+        )
+        clean_text = (
+            "Kontoauszug 01.04.2026 IBAN DE89 3704 0044 0532 0130 00 "
+            "Saldo 1.204,56- 12.04.2026 Lastschrift 45,80-"
+        )
+        bad_fin = evaluate_financial_ocr_quality(corrupted_text)
+        good_fin = evaluate_financial_ocr_quality(clean_text)
+        self.assertTrue(bad_fin.is_financial_document)
+        self.assertEqual(bad_fin.invalid_ibans, 1)
+        self.assertGreaterEqual(len(bad_fin.suspicious_numeric_tokens), 1)
+        self.assertEqual(good_fin.valid_ibans, 1)
+        self.assertEqual(good_fin.invalid_ibans, 0)
+        self.assertEqual(good_fin.integrity_percent, 100.0)
+
+        bad_dict_report = DictionaryReport(
+            total_words=12,
+            matched_words=11,
+            coverage_percent=91.7,
+            dictionaries_used=("user:deu",),
+            unknown_sample=(),
+            financial=bad_fin,
+        )
+        good_dict_report = DictionaryReport(
+            total_words=12,
+            matched_words=11,
+            coverage_percent=91.7,
+            dictionaries_used=("user:deu",),
+            unknown_sample=(),
+            financial=good_fin,
+        )
+        # Even with 91.7% word match, IBAN / numeric corruption MUST trigger Pass 2
+        self.assertTrue(should_trigger_quality_fallback(bad_dict_report, threshold_percent=75.0))
+        self.assertFalse(should_trigger_quality_fallback(good_dict_report, threshold_percent=75.0))
+        self.assertTrue(is_fallback_result_better(bad_dict_report, good_dict_report))
+
+        bank_pass2 = build_quality_fallback_config(bank_cfg)
+        self.assertEqual(bank_pass2.preset_id, "bank-monospace")
+        self.assertEqual(bank_pass2.oversample_dpi, 500)
+        self.assertFalse(bank_pass2.clean)
+        self.assertEqual(bank_pass2.tesseract_thresholding, "sauvola")
+
+    def test_per_page_classifier_and_mixed_document_page_runs(self) -> None:
+        clean_metrics = PageImageMetrics(
+            width=1200,
+            height=1700,
+            contrast_span=220.0,
+            paper_brightness=252.0,
+            shadow_gradient=6.0,
+            highlighter_ratio=0.0,
+            zebra_stripe_score=0.0,
+            thin_stroke_ratio=0.45,
+            grid_line_score=0.05,
+        )
+        bank_metrics = PageImageMetrics(
+            width=1200,
+            height=1700,
+            contrast_span=205.0,
+            paper_brightness=248.0,
+            shadow_gradient=8.0,
+            highlighter_ratio=0.0,
+            zebra_stripe_score=0.42,
+            thin_stroke_ratio=0.84,
+            grid_line_score=0.18,
+        )
+        photo_metrics = PageImageMetrics(
+            width=1200,
+            height=1700,
+            contrast_span=170.0,
+            paper_brightness=210.0,
+            shadow_gradient=54.0,
+            highlighter_ratio=0.0,
+            zebra_stripe_score=0.0,
+            thin_stroke_ratio=0.40,
+            grid_line_score=0.05,
+        )
+        highlighter_metrics = PageImageMetrics(
+            width=1200,
+            height=1700,
+            contrast_span=180.0,
+            paper_brightness=242.0,
+            shadow_gradient=10.0,
+            highlighter_ratio=0.032,
+            zebra_stripe_score=0.0,
+            thin_stroke_ratio=0.42,
+            grid_line_score=0.05,
+        )
+        table_metrics = PageImageMetrics(
+            width=1200,
+            height=1700,
+            contrast_span=220.0,
+            paper_brightness=250.0,
+            shadow_gradient=5.0,
+            highlighter_ratio=0.0,
+            zebra_stripe_score=0.0,
+            thin_stroke_ratio=0.45,
+            grid_line_score=0.48,
+        )
+
+        p1 = classify_page_from_signals(1, clean_metrics, "Sehr geehrte Damen und Herren")
+        p2 = classify_page_from_signals(
+            2,
+            bank_metrics,
+            "Kontoauszug Buchungstag Valuta IBAN DE89 3704 0044 0532 0130 00 01.04.2026 120,50- 02.04.2026 45,00- 1.200,00",
+        )
+        p3 = classify_page_from_signals(
+            3,
+            bank_metrics,
+            "Kontoauszug Fortsetzung Saldo 03.04.2026 15,20- 04.04.2026 99,90- 1.084,90",
+        )
+        p4 = classify_page_from_signals(4, photo_metrics, "Quittung")
+        p5 = classify_page_from_signals(5, highlighter_metrics, "Vertrag")
+        p6 = classify_page_from_signals(6, table_metrics, "Position Menge Einzelpreis Gesamtpreis")
+
+        self.assertEqual(p1.preset_id, "universal")
+        self.assertEqual(p2.preset_id, "bank-monospace")
+        self.assertEqual(p3.preset_id, "bank-monospace")
+        self.assertEqual(p4.preset_id, "photo-capture")
+        self.assertEqual(p5.preset_id, "poor-scan")
+        self.assertEqual(p6.preset_id, "tables-forms")
+
+        runs = group_contiguous_page_runs([p1, p2, p3, p4, p5, p6])
+        self.assertEqual(
+            [(r.label, r.preset_id) for r in runs],
+            [
+                ("p.1", "universal"),
+                ("p.2-3", "bank-monospace"),
+                ("p.4", "photo-capture"),
+                ("p.5", "poor-scan"),
+                ("p.6", "tables-forms"),
+            ],
+        )
+
+        # Auto-Smart routed config must auto-prefer installed tessdata_best
+        caps = SystemCapabilities(
+            ocrmypdf_path="/usr/bin/ocrmypdf",
+            ocrmypdf_version=(15, 2, 0),
+            tesseract_path="/usr/bin/tesseract",
+            installed_languages=("deu", "eng"),
+            has_unpaper=True,
+            has_pngquant=False,
+            has_jbig2=False,
+            session_type="wayland",
+            cpu_count=4,
+            best_languages=("deu", "eng"),
+        )
+        routed = build_routed_preset_config(
+            get_builtin_presets()["auto-smart"].config,
+            "bank-monospace",
+            caps,
+        )
+        self.assertEqual(routed.preset_id, "bank-monospace")
+        self.assertFalse(routed.auto_detect_per_page)
+        self.assertTrue(routed.use_tessdata_best)
+        self.assertEqual(routed.oversample_dpi, 450)
+
+        if importlib.util.find_spec("PIL") is not None:
+            from PIL import Image
+
+            zebra = Image.new("L", (64, 64), 255)
+            for y in range(20, 44):
+                for x in range(64):
+                    zebra.putpixel((x, y), 205)
+            zebra.putpixel((32, 32), 20)
+            flat = flatten_zebra_and_shadows(zebra)
+            self.assertGreaterEqual(flat.getpixel((5, 32)), 245)
+            self.assertLess(flat.getpixel((32, 32)), 120)
+
+            thick = thicken_thin_strokes(zebra)
+            self.assertLess(thick.getpixel((31, 32)), 180)
 
     def test_ui_modules_contain_no_x11_only_apis(self) -> None:
         """Ensure Wayland compatibility by forbidding X11-only APIs in GTK modules."""

@@ -47,22 +47,33 @@ MintOCR Workbench generates a tailored Tesseract configuration file in `~/.confi
 
 ### 8. Pillow OCRmyPDF Preprocessing Plugin (`--plugin`)
 
-Yellow/green/pink highlighters, pale rubber stamps, and faded low-contrast photocopies often degrade Tesseract's line segmentation even with adaptive thresholding. MintOCR Workbench bundles a pure-Pillow OCRmyPDF plugin (`mintocr_workbench/ocrmypdf_plugin.py`) running inside `filter_ocr_image` so the visible PDF page remains completely unaltered while Tesseract receives a clean OCR raster:
+Yellow/green/pink highlighters, pale rubber stamps, grey zebra table rows on bank statements, and thin Monotype/Courier strokes often degrade Tesseract's line segmentation even with adaptive thresholding. MintOCR Workbench bundles a pure-Pillow OCRmyPDF plugin (`mintocr_workbench/ocrmypdf_plugin.py`) running inside `filter_ocr_image` so the visible PDF page remains completely unaltered while Tesseract receives a clean OCR raster:
 
 - **`--mintocr-suppress-highlighter`**: Uses C-level HSV saturation/value band masking to replace bright colored highlighters and pale stamps with pure white while leaving dark ink strokes intact.
+- **`--mintocr-flatten-background`**: Performs C-speed flat-field background normalization to erase alternating grey zebra table stripes, light security watermarks, and uneven shadows without degrading thin dark text.
+- **`--mintocr-thicken-strokes`**: Gently reinforces thin 1–2 px Monotype, Courier, and dot-matrix strokes (`MinFilter(3)` blended at 55%) before binarization without closing tight digit loops (`8`, `6`, `9`).
 - **`--mintocr-enhance-contrast`**: Stretches faded grayscale histograms (`autocontrast`), deepens mid-tone strokes (`gamma = 1.15`), and applies mild `UnsharpMask` sharpening.
 
-### 9. Automatic Two-Pass Quality Fallback
+### 9. Automatic Two-Pass Quality Fallback (Dictionary + IBAN Mod-97)
 
-When enabled (default), MintOCR Workbench scores Pass 1 output against the combined DE/EN dictionaries. If dictionary coverage falls below **75%** (for documents with ≥ 10 recognized words) or yields 0 words, a second pass automatically retries with an escalated profile (`400 DPI`, `sauvola`, `--force-ocr`, `poor-scan` Tesseract config, and the Pillow plugin). Pass 2 replaces Pass 1 **only** when dictionary match measurably improves—ensuring fallback never degrades an already clean page.
+When enabled (default), MintOCR Workbench scores Pass 1 output against both the combined DE/EN dictionaries and structured financial integrity rules (ISO 13616 Modulo-97 IBAN checksums, German/ISO dates, currency amounts, and classic monospace digit/letter confusions such as `1.2O4,56` or `DE00...`). If dictionary coverage falls below **75%** (for documents with ≥ 10 recognized words), yields 0 words, or detects corrupted IBANs/numeric amounts, Pass 2 automatically retries with an escalated profile (`500 DPI` + Sauvola + decimal-safe settings for `bank-monospace`, or `400 DPI` + Sauvola + `--force-ocr` + Pillow plugin for general scans). Pass 2 replaces Pass 1 **only** when recognition measurably improves.
+
+### 10. Auto-Smart Per-Page Classification for Mixed Multi-Page PDFs
+
+Real-world scanned batches frequently mix cover letters, monospace bank statements, smartphone receipts, and highlighted contracts inside a single multi-page PDF. The default **`auto-smart`** preset inspects **every page** via Ghostscript, pure Pillow visual metrics (shadow gradients, contrast span, highlighter density, horizontal zebra-row periodicity, thin stroke ratio, gridlines), and a fast Tesseract text probe:
+
+- Homogeneous documents route directly to their optimal single preset with zero splitting overhead.
+- Mixed documents are automatically grouped into minimal contiguous page runs, split and processed with each run's optimal preset (auto-preferring installed `tessdata_best`), and merged back in exact original page order via `pikepdf` (with Ghostscript fallback).
 
 ## Built-In Preset Matrix
 
 | Preset ID | Target Documents | Oversample | Thresholding | Cleaning | Text Strategy |
 | --- | --- | --- | --- | --- | --- |
+| `auto-smart` | Any / mixed multi-page PDFs (default) | Per-page | Per-page | Per-page | `default` |
+| `bank-monospace` | Bank statements, Courier/Monotype/OCR-B | 450 DPI | `adaptive-otsu` | Off (decimal-safe) + Pillow | `default` |
 | `universal` | Mixed office scans | 300 DPI | `adaptive-otsu` | `--clean` | `default` |
-| `poor-scan` | Skewed, faded photocopies | 400 DPI | `sauvola` | `--clean --clean-final` | `force-ocr` |
-| `photo-capture` | Smartphone shots & shadows | 350 DPI | `sauvola` | `--clean` | `default` |
+| `poor-scan` | Skewed, faded photocopies | 400 DPI | `sauvola` | `--clean --clean-final` + Pillow | `force-ocr` |
+| `photo-capture` | Smartphone shots & shadows | 350 DPI | `sauvola` | `--clean` + Pillow | `default` |
 | `tables-forms` | Spreadsheets, invoices, forms | 400 DPI | `otsu` | Grid-safe `--clean` | `default` |
 | `pdfa-archive` | ISO PDF/A-2 archival + `.txt` | 300 DPI | `auto` | `--clean` | `skip-text` |
 | `fast-batch` | Large multi-core folders | 300 DPI | `auto` | Off (fast) | `skip-text` |

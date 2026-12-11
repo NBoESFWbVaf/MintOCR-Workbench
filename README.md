@@ -1,6 +1,6 @@
 # MintOCR Workbench
 
-**Version:** `0.4.0` (Semantic Versioning 2.0.0)  
+**Version:** `0.5.0` (Semantic Versioning 2.0.0)  
 **Primary Test System:** Linux Mint 22.3 (Cinnamon)  
 **Supported Distributions:** Debian 12 (Bookworm), Debian 13 (Trixie), Ubuntu 22.04/24.04 LTS, Linux Mint 22.x  
 **Display Servers:** Native **Wayland** and **X11**
@@ -9,8 +9,10 @@ MintOCR Workbench is an accuracy-focused graphical application for [OCRmyPDF](ht
 
 ## Key Capabilities
 
-- **Accuracy-Maximized OCR Pipelines:** Six curated presets (*Universal Adaptive*, *Poor Scans & Skewed Photocopies*, *Smartphone Photos & Uneven Shadows*, *Structured Tables & Forms*, *PDF/A Long-Term Archive*, *High-Throughput Batch Folders*) tuning oversampling DPI, deskew, rotation, grid-safe `unpaper` cleaning, and Tesseract 5 local adaptive binarization (`sauvola`, `adaptive-otsu`, `otsu`).
-- **Pillow OCRmyPDF Preprocessing Plugin & Two-Pass Quality Fallback:** Enhances only the OCR raster copy (leaving the visible PDF untouched) with HSV highlighter/stamp suppression (`--mintocr-suppress-highlighter`) and contrast/gamma normalization (`--mintocr-enhance-contrast`), backed by an automatic two-pass fallback that retries at 400 DPI + Sauvola whenever dictionary match falls below 75% and keeps whichever pass scores higher.
+- **Auto-Smart Per-Page Auto-Detect (Default Preset):** Inspects **every page** of single-page or mixed multi-page PDFs (using already-installed Ghostscript, Pillow, and Tesseract — zero extra APT packages) and automatically routes each contiguous page range to its optimal pipeline (*Bank Statements & Monospace*, *Smartphone Photos*, *Poor Scans*, *Structured Tables*, or *Universal Adaptive*), splitting and re-merging mixed PDFs seamlessly.
+- **Bank Statements & Monospace Optimization (`bank-monospace`):** Dedicated pipeline for Monotype, Courier, OCR-B, and dot-matrix statements combining 450 DPI oversampling, `PSM 6`, `preserve_interword_spaces 1`, disabled DAWG over-correction (`load_system_dawg 0`, `load_freq_dawg 0`), decimal-safe processing (no `unpaper` noise wipe), Pillow zebra-row flattening (`--mintocr-flatten-background`), subtle thin-stroke reinforcement (`--mintocr-thicken-strokes`), and ISO 13616 IBAN Modulo-97 verification.
+- **Accuracy-Maximized OCR Pipelines:** Eight curated presets (*Auto-Smart*, *Bank Statements & Monospace*, *Universal Adaptive*, *Poor Scans & Skewed Photocopies*, *Smartphone Photos & Uneven Shadows*, *Structured Tables & Forms*, *PDF/A Long-Term Archive*, *High-Throughput Batch Folders*) tuning oversampling DPI, deskew, rotation, grid-safe `unpaper` cleaning, and Tesseract 5 local adaptive binarization (`sauvola`, `adaptive-otsu`, `otsu`).
+- **Pillow OCRmyPDF Preprocessing Plugin & Two-Pass Quality Fallback:** Enhances only the OCR raster copy (leaving the visible PDF untouched) with HSV highlighter/stamp suppression, zebra-row/shadow flattening, thin monospace stroke reinforcement, and contrast/gamma normalization, backed by an automatic two-pass fallback checking both DE/EN dictionary match (< 75%) and IBAN/numeric integrity.
 - **Profile `--tesseract-config` & Combined DE/EN Dictionaries:** Generates profile-tuned Tesseract configs (`preserve_interword_spaces`, `textord_heavy_nr`, DAWG dictionary correction) backed by editable German/English user dictionaries (`deu.txt`, `eng.txt`, `patterns.txt`) combined with stable APT dictionaries (`wngerman`, `wamerican`) for bounded compound enrichment and post-OCR dictionary match scoring.
 - **Floating-Point `tessdata_best` Models (User Space):** Optional download and activation of official Tesseract floating-point LSTM models in `~/.local/share/mintocr-workbench/tessdata_best` via `TESSDATA_PREFIX`, automatically symlinking `osd.traineddata` and system configs without ever modifying `/usr/share/tesseract-ocr`.
 - **Active Desktop Theme Synchronization:** Automatically inherits the user's active Light or Dark desktop theme via `Gtk.Settings` (GTK3) and `Adw.StyleManager` (GTK4/libadwaita) without hardcoded color overrides.
@@ -62,8 +64,11 @@ mintocr-workbench --download-tessdata-best deu eng
 # Initialize editable DE/EN user dictionaries and patterns
 mintocr-workbench --init-dictionaries
 
-# Score an OCR sidecar text file against DE/EN APT + user dictionaries
+# Score an OCR sidecar text file against DE/EN APT + user dictionaries + IBAN Mod-97 checks
 mintocr-workbench --check-dictionary document_ocr.txt
+
+# Inspect every page of a PDF and preview Auto-Smart per-page routing
+mintocr-workbench --analyze-pdf mixed_scan.pdf
 
 # Inspect host binaries, languages, tessdata_best models, dictionaries, and Wayland/X11 session
 mintocr-workbench --check-system
